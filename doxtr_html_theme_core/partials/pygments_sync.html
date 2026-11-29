@@ -1,0 +1,17 @@
+<script>
+(() => {
+  const link = document.getElementById("pygments_dark_css");
+  if (!link) return;
+  const mode = document.documentElement.dataset.colorScheme || "auto";
+  if (mode === "light") {
+    link.media = "not all";
+    link.disabled = true;
+  } else if (mode === "dark") {
+    link.media = "all";
+    link.disabled = false;
+  } else {
+    link.media = "(prefers-color-scheme: dark)";
+    link.disabled = false;
+  }
+})();
+</script>

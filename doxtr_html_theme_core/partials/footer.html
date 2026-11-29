@@ -1,0 +1,18 @@
+<footer class="doxtr-footer" role="contentinfo">
+  <div class="doxtr-footer-inner">
+    <p class="doxtr-footer-meta">
+      {%- if show_copyright and copyright %}
+      <span>&#169; {{ copyright|e }}.</span>
+      {%- endif %}
+      {%- if last_updated %}
+      <span>Last updated {{ last_updated|e }}.</span>
+      {%- endif %}
+      {%- if show_sphinx %}
+      <span>Built with <a href="https://www.sphinx-doc.org/">Sphinx</a> {{ sphinx_version|e }} and Doxtr Theme Core.</span>
+      {%- endif %}
+    </p>
+    {%- if doxtr_brand and doxtr_brand.footer_text %}
+    <p class="doxtr-footer-brand">{{ doxtr_brand.footer_text|e }}</p>
+    {%- endif %}
+  </div>
+</footer>

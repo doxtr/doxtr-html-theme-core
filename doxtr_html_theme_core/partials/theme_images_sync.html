@@ -1,0 +1,24 @@
+<script>
+(() => {
+  const mode = document.documentElement.dataset.colorScheme || "auto";
+  const prefersDark = Boolean(
+    window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches
+  );
+  const dark = mode === "dark" || (mode !== "light" && prefersDark);
+  const srcAttr = dark ? "data-doxtr-dark-src" : "data-doxtr-light-src";
+  document.querySelectorAll("[data-doxtr-dark-src]").forEach((el) => {
+    const url = el.getAttribute(srcAttr);
+    if (!url) return;
+    if (el.tagName === "OBJECT") {
+      if (el.getAttribute("data") !== url) el.setAttribute("data", url);
+    } else if (el.getAttribute("src") !== url) {
+      el.setAttribute("src", url);
+    }
+  });
+  const hrefAttr = dark ? "data-doxtr-dark-href" : "data-doxtr-light-href";
+  document.querySelectorAll("[data-doxtr-dark-href]").forEach((el) => {
+    const href = el.getAttribute(hrefAttr);
+    if (href && el.getAttribute("href") !== href) el.setAttribute("href", href);
+  });
+})();
+</script>

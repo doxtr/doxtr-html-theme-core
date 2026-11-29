@@ -1,0 +1,29 @@
+<aside id="doxtr-sidebar-left" class="doxtr-sidebar doxtr-sidebar-left" aria-label="Primary navigation">
+  <div class="doxtr-sidebar-inner">
+    <div class="doxtr-sidebar-head">
+      <span class="doxtr-sidebar-title">Navigation</span>
+      {%- if theme_show_sidebar_toggles|default(true)|tobool %}
+      <button
+        type="button"
+        class="doxtr-sidebar-fold-btn"
+        data-doxtr-toggle-left-sidebar
+        data-doxtr-sidebar-inner-fold
+        aria-controls="doxtr-sidebar-left"
+        aria-expanded="true"
+        aria-label="Hide navigation sidebar"
+        title="Fold navigation sidebar"
+      >
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M10 3.5 5.5 8 10 12.5"/>
+        </svg>
+      </button>
+      {%- endif %}
+    </div>
+    {%- if theme_tagline %}
+    <p class="doxtr-tagline">{{ theme_tagline|e }}</p>
+    {%- endif %}
+    <nav class="doxtr-nav" aria-label="Documentation sections">
+      {{ toctree(maxdepth=theme_navigation_depth|int, collapse=False, includehidden=True) }}
+    </nav>
+  </div>
+</aside>

@@ -1,0 +1,75 @@
+{%- extends "basic/layout.html" -%}
+
+{%- block css %}
+{%- include "partials/head.html" -%}
+{{ super() }}
+{%- include "partials/pygments_sync.html" -%}
+{%- endblock %}
+
+{%- block body_tag %}<body class="doxtr-body" data-doxtr-brand="{{ doxtr_active_brand|default('core')|e }}">{% endblock -%}
+
+{%- block header %}
+<a class="doxtr-skip-link" href="#main-content">{{ theme_skip_link_label|default('Skip to main content')|e }}</a>
+{% include "partials/header.html" %}
+{%- endblock %}
+
+{%- block relbar1 %}{% endblock %}
+{%- block relbar2 %}{% endblock %}
+
+{%- block content %}
+{%- set _has_left = theme_show_nav|tobool -%}
+{%- set _has_right = (theme_show_toc|tobool and display_toc) -%}
+<div class="doxtr-shell" data-has-left="{{ 'true' if _has_left else 'false' }}" data-has-right="{{ 'true' if _has_right else 'false' }}">
+  {%- if _has_left %}
+    {% include "partials/sidebar_left.html" %}
+  {%- endif %}
+
+  <main id="main-content" class="doxtr-main" tabindex="-1">
+    {%- if parents %}
+    <nav class="doxtr-breadcrumbs" aria-label="Breadcrumb">
+      <ol>
+        <li><a href="{{ pathto(root_doc)|e }}">{{ shorttitle|e }}</a></li>
+        {%- for parent in parents %}
+        <li><a href="{{ parent.link|e }}">{{ parent.title }}</a></li>
+        {%- endfor %}
+        <li aria-current="page">{{ title }}</li>
+      </ol>
+    </nav>
+    {%- endif %}
+
+    <article class="doxtr-article" role="article">
+      {% block body %}{% endblock %}
+    </article>
+
+    {%- if theme_show_prev_next|tobool and (prev or next) %}
+    <nav class="doxtr-pagination" aria-label="Page pagination">
+      {%- if prev %}
+      <a class="doxtr-page-link doxtr-page-prev" href="{{ prev.link|e }}" rel="prev">
+        <span class="doxtr-page-dir">Previous</span>
+        <span class="doxtr-page-title">{{ prev.title }}</span>
+      </a>
+      {%- else %}
+      <span></span>
+      {%- endif %}
+      {%- if next %}
+      <a class="doxtr-page-link doxtr-page-next" href="{{ next.link|e }}" rel="next">
+        <span class="doxtr-page-dir">Next</span>
+        <span class="doxtr-page-title">{{ next.title }}</span>
+      </a>
+      {%- endif %}
+    </nav>
+    {%- endif %}
+  </main>
+
+  {%- if _has_right %}
+    {% include "partials/sidebar_right.html" %}
+  {%- endif %}
+</div>
+
+{% include "partials/drawer.html" %}
+{%- endblock %}
+
+{%- block footer %}
+{% include "partials/footer.html" %}
+{%- include "partials/theme_images_sync.html" -%}
+{%- endblock %}

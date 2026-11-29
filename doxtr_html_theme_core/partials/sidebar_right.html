@@ -1,0 +1,26 @@
+<aside id="doxtr-sidebar-right" class="doxtr-sidebar doxtr-sidebar-right" aria-label="On this page">
+  <div class="doxtr-sidebar-inner">
+    <div class="doxtr-sidebar-head">
+      <h2 class="doxtr-toc-heading">On this page</h2>
+      {%- if theme_show_sidebar_toggles|default(true)|tobool %}
+      <button
+        type="button"
+        class="doxtr-sidebar-fold-btn"
+        data-doxtr-toggle-right-sidebar
+        data-doxtr-sidebar-inner-fold
+        aria-controls="doxtr-sidebar-right"
+        aria-expanded="true"
+        aria-label="Hide on-this-page sidebar"
+        title="Fold on-this-page sidebar"
+      >
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M6 3.5 10.5 8 6 12.5"/>
+        </svg>
+      </button>
+      {%- endif %}
+    </div>
+    <nav class="doxtr-toc" data-doxtr-toc aria-label="Table of contents">
+      {{ toc }}
+    </nav>
+  </div>
+</aside>

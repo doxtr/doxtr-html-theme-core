@@ -1,0 +1,40 @@
+<dialog
+  class="doxtr-drawer"
+  id="doxtr-mobile-drawer"
+  closedby="any"
+  aria-labelledby="doxtr-drawer-title"
+>
+  <div class="doxtr-drawer-track">
+    <div class="doxtr-drawer-panel" data-doxtr-drawer-panel tabindex="-1">
+      <div class="doxtr-drawer-head">
+        <span class="doxtr-drawer-brand">
+          {%- if doxtr_logo_light_url %}
+          <img
+            class="doxtr-brand-logo"
+            src="{{ doxtr_logo_light_url|e }}"
+            alt=""
+            aria-hidden="true"
+            {%- if doxtr_logo_dark_url %}
+            data-doxtr-light-src="{{ doxtr_logo_light_url|e }}"
+            data-doxtr-dark-src="{{ doxtr_logo_dark_url|e }}"
+            {%- endif %}
+          />
+          {%- endif %}
+          <span id="doxtr-drawer-title" class="doxtr-drawer-title">{{ (doxtr_header_title or theme_brand_name or shorttitle)|e }}</span>
+        </span>
+        <button
+          type="button"
+          class="doxtr-icon-btn"
+          data-doxtr-close-drawer
+          aria-label="Close navigation menu"
+        >
+          <span aria-hidden="true">&#10005;</span>
+        </button>
+      </div>
+      <nav class="doxtr-nav" aria-label="Mobile documentation navigation">
+        {{ toctree(maxdepth=theme_navigation_depth|int, collapse=False, includehidden=True) }}
+      </nav>
+    </div>
+    <div class="doxtr-drawer-backdrop" data-doxtr-drawer-backdrop aria-hidden="true"></div>
+  </div>
+</dialog>

@@ -1,0 +1,33 @@
+{%- set _initial_scheme = doxtr_color_scheme|default('auto') -%}
+<meta name="color-scheme" id="doxtr-color-scheme-meta" content="{{ 'light dark' if _initial_scheme == 'auto' else _initial_scheme }}" />
+<script>
+(() => {
+  const KEY = "doxtr-color-scheme";
+  const meta = document.getElementById("doxtr-color-scheme-meta");
+  const root = document.documentElement;
+  const fallback = "{{ _initial_scheme }}";
+  let stored = null;
+  try {
+    stored = window.localStorage.getItem(KEY);
+  } catch (_) {}
+  const mode = stored === "light" || stored === "dark" ? stored : fallback;
+  if (mode === "light" || mode === "dark") {
+    root.dataset.colorScheme = mode;
+    if (meta) meta.setAttribute("content", mode);
+  } else {
+    delete root.dataset.colorScheme;
+    if (meta) meta.setAttribute("content", "light dark");
+  }
+  try {
+    if (window.localStorage.getItem("doxtr-full-width") === "true") {
+      root.dataset.doxtrFullWidth = "true";
+    }
+    if (window.localStorage.getItem("doxtr-sidebar-left-collapsed") === "true") {
+      root.dataset.doxtrLeftCollapsed = "true";
+    }
+    if (window.localStorage.getItem("doxtr-sidebar-right-collapsed") === "true") {
+      root.dataset.doxtrRightCollapsed = "true";
+    }
+  } catch (_) {}
+})();
+</script>

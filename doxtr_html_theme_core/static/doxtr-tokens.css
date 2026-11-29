@@ -1,0 +1,48 @@
+/* Default static fallback tokens; overwritten per-build by doxtr_html_theme_core */
+:root {
+  color-scheme: light dark;
+  --dd-font-sans: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --dd-font-heading: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --dd-font-mono: ui-monospace, 'Cascadia Mono', 'SFMono-Regular', monospace;
+  --dd-primary: #183060;
+  --dd-secondary: #0369a1;
+  --dd-info: #0284c7;
+  --dd-success: #15803d;
+  --dd-warning: #b45309;
+  --dd-danger: #b91c1c;
+  --dd-bg: #ffffff;
+  --dd-text: #0f172a;
+  --dd-text-muted: #475569;
+  --dd-surface: #f8fafc;
+  --dd-surface-alt: #eef2f7;
+  --dd-border: #cbd5e1;
+  --dd-accent: #183060;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --dd-primary: #78b4f0;
+    --dd-secondary: #38bdf8;
+    --dd-info: #60c8e8;
+    --dd-success: #4ade80;
+    --dd-warning: #fbbf24;
+    --dd-danger: #f87171;
+    --dd-bg: #181a1f;
+    --dd-text: #f1f5f9;
+    --dd-text-muted: #94a3b8;
+    --dd-surface: #22252b;
+    --dd-surface-alt: #2b3038;
+    --dd-border: #3b4252;
+    --dd-accent: #78b4f0;
+  }
+}
+
+html:has(> head > meta[name="color-scheme"][content="light"]),
+html[data-color-scheme="light"] {
+  color-scheme: light;
+}
+
+html:has(> head > meta[name="color-scheme"][content="dark"]),
+html[data-color-scheme="dark"] {
+  color-scheme: dark;
+}

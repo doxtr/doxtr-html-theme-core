@@ -1,0 +1,52 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "doxtr-html-theme-core"
+version = "0.1.0"
+authors = [{ name = "Jens Frey" }]
+description = "Core accessible Sphinx HTML theme powered by doxtr-theme-core and modern web standards."
+readme = "README.md"
+requires-python = ">=3.10"
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Framework :: Sphinx :: Extension",
+    "Framework :: Sphinx :: Theme",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Topic :: Documentation :: Sphinx",
+]
+dependencies = [
+    "doxtr-theme-core>=0.1.0",
+    "Sphinx>=7.0",
+    "Pillow>=10.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/doxtr/doxtr-html-theme-core"
+Repository = "https://github.com/doxtr/doxtr-html-theme-core"
+Issues = "https://github.com/doxtr/doxtr-html-theme-core/issues"
+
+[project.entry-points."sphinx.html_themes"]
+doxtr_core = "doxtr_html_theme_core"
+
+[tool.setuptools]
+include-package-data = true
+
+[tool.setuptools.packages.find]
+include = ["doxtr_html_theme_core*"]
+
+[tool.setuptools.package-data]
+doxtr_html_theme_core = [
+    "theme.conf",
+    "*.html",
+    "partials/*.html",
+    "static/*",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
