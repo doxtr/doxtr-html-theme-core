@@ -800,3 +800,63 @@ def test_epub_builder_skips_html_hooks() -> None:
 
     for html_name in ("html", "dirhtml", "singlehtml"):
         assert _is_html_builder(_DummyApp(html_name, "html")) is True
+
+
+def test_autoload_via_html_theme_and_foreign_theme_guard(tmp_path: Path) -> None:
+    import importlib.util
+
+    # 1) Zero-extension auto-loading via html_theme = "doxtr_core" and "doxtr_html_theme_core"
+    for idx, theme_name in enumerate(("doxtr_core", "doxtr_html_theme_core")):
+        src = tmp_path / f"auto_{idx}"
+        out = tmp_path / f"out_auto_{idx}"
+        src.mkdir()
+        (src / "conf.py").write_text(
+            f"""
+project = "Auto Core"
+extensions = []
+html_theme = "{theme_name}"
+doxtr_dark_mode = True
+doxtr_semantic_palette = {{"primary": "#0F766E"}}
+""",
+            encoding="utf-8",
+        )
+        (src / "index.rst").write_text(
+            """
+Auto Core
+=========
+
+.. stylebox:: tip
+   :title: Deferred Box
+
+   Styled via html_theme without extensions.
+""",
+            encoding="utf-8",
+        )
+        _run_sphinx(src, out)
+        html = (out / "index.html").read_text(encoding="utf-8")
+        tokens = (out / "_static" / "doxtr-tokens.css").read_text(encoding="utf-8").lower()
+        assert "doxtr-core.css" in html
+        assert "doxtr-tokens.css" in html
+        assert 'meta name="color-scheme" id="doxtr-color-scheme-meta" content="dark"' in html
+        assert "doxtr-stylebox" in html
+        assert "#0f766e" in tokens
+
+    # 2) Mix-and-match: extension loaded alongside foreign html_theme emits zero doxtr CSS/JS
+    foreign_theme = "pydata_sphinx_theme" if importlib.util.find_spec("pydata_sphinx_theme") else "basic"
+    src_f = tmp_path / "foreign"
+    out_f = tmp_path / "out_foreign"
+    src_f.mkdir()
+    (src_f / "conf.py").write_text(
+        f"""
+project = "Foreign HTML"
+extensions = ["doxtr_html_theme_core"]
+html_theme = "{foreign_theme}"
+""",
+        encoding="utf-8",
+    )
+    (src_f / "index.rst").write_text("Foreign\n=======\n\nBody.\n", encoding="utf-8")
+    _run_sphinx(src_f, out_f)
+    html_f = (out_f / "index.html").read_text(encoding="utf-8")
+    assert "doxtr-core.css" not in html_f
+    assert "doxtr-tokens.css" not in html_f
+    assert "doxtr-core.js" not in html_f

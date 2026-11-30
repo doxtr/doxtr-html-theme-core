@@ -56,6 +56,18 @@
     });
   }
 
+  function dispatchThemeChange(mode, effectiveDark) {
+    if (typeof window.dispatchEvent === "function" && typeof CustomEvent === "function") {
+      try {
+        window.dispatchEvent(
+          new CustomEvent("doxtr:themechange", {
+            detail: { mode: mode || "auto", effective: effectiveDark ? "dark" : "light" },
+          })
+        );
+      } catch (_) {}
+    }
+  }
+
   function applyColorScheme(mode, persist) {
     const root = document.documentElement;
     const meta = document.getElementById("doxtr-color-scheme-meta");
@@ -80,16 +92,17 @@
       } catch (_) {}
     }
 
+    const effectiveDark =
+      mode === "dark" || (mode !== "light" && getOsPrefersDark());
     const toggle = document.querySelector("[data-doxtr-theme-toggle]");
     if (toggle) {
-      const effectiveDark =
-        mode === "dark" || (mode !== "light" && getOsPrefersDark());
       toggle.setAttribute(
         "aria-label",
         effectiveDark ? "Switch to light theme" : "Switch to dark theme"
       );
       toggle.setAttribute("aria-pressed", String(effectiveDark));
     }
+    dispatchThemeChange(mode, effectiveDark);
   }
 
   function initThemeImages() {
@@ -101,6 +114,7 @@
         mq.addEventListener("change", () => {
           if (!document.documentElement.dataset.colorScheme) {
             syncThemeImages("auto");
+            dispatchThemeChange("auto", getOsPrefersDark());
           }
         });
       }

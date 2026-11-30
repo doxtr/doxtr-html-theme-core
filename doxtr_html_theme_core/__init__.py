@@ -28,7 +28,7 @@ from doxtr_theme_core.fonts import collect_font_files
 
 from .images import collect_html_image_opt_outs, process_html_theme_images
 
-__version__ = "0.1.1"
+__version__ = "0.2.0"
 
 logger = logging.getLogger(__name__)
 
@@ -46,10 +46,14 @@ def _is_html_builder(app: Any) -> bool:
     name = str(getattr(builder, "name", "") or "").lower()
     if name.startswith("epub"):
         return False
-    return (
-        getattr(builder, "format", None) == "html"
-        or name in HTML_BUILDERS
-    )
+    is_html = getattr(builder, "format", None) == "html" or name in HTML_BUILDERS
+    if not is_html:
+        return False
+    theme = getattr(builder, "theme", None)
+    if theme is not None and hasattr(theme, "get_theme_dirs"):
+        dirs = {Path(str(d)).resolve() for d in theme.get_theme_dirs()}
+        return THEME_DIR.resolve() in dirs
+    return True
 
 
 def _resolve_html_palettes(
@@ -416,6 +420,7 @@ def setup(app: Any) -> dict[str, Any]:
     add_config_value_if_missing(app, "doxtr_html_dark_images", True, "env")
     add_config_value_if_missing(app, "doxtr_dark_image_brightness_threshold", 0.65, "env")
     app.add_html_theme("doxtr_core", str(THEME_DIR))
+    app.add_html_theme("doxtr_html_theme_core", str(THEME_DIR))
 
     app.connect("builder-inited", _on_builder_inited)
     app.connect("doctree-resolved", _on_doctree_resolved)

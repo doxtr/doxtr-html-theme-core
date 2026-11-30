@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "doxtr-html-theme-core"
-version = "0.1.1"
+version = "0.2.0"
 authors = [{ name = "Jens Frey" }]
 description = "Core accessible Sphinx HTML theme powered by doxtr-theme-core and modern web standards."
 readme = "README.md"
@@ -21,7 +21,7 @@ classifiers = [
     "Topic :: Documentation :: Sphinx",
 ]
 dependencies = [
-    "doxtr-theme-core>=0.1.0",
+    "doxtr-theme-core>=0.3.0",
     "Sphinx>=7.0",
     "Pillow>=10.0",
 ]
@@ -33,6 +33,7 @@ Issues = "https://github.com/doxtr/doxtr-html-theme-core/issues"
 
 [project.entry-points."sphinx.html_themes"]
 doxtr_core = "doxtr_html_theme_core"
+doxtr_html_theme_core = "doxtr_html_theme_core"
 
 [tool.setuptools]
 include-package-data = true
