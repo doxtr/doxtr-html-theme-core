@@ -1,6 +1,20 @@
 <script>
 (() => {
-  const mode = document.documentElement.dataset.colorScheme || "auto";
+  const root = document.documentElement;
+  const meta =
+    (typeof document.getElementById === "function" &&
+      document.getElementById("doxtr-color-scheme-meta")) ||
+    (typeof document.querySelector === "function"
+      ? document.querySelector('meta[name="color-scheme"]')
+      : null);
+  const metaMode = meta ? String(meta.getAttribute("content") || "").trim().toLowerCase() : "";
+  const ds = root && root.dataset ? root.dataset.colorScheme : "";
+  const mode =
+    ds === "light" || ds === "dark"
+      ? ds
+      : metaMode === "light" || metaMode === "dark"
+      ? metaMode
+      : "auto";
   const prefersDark = Boolean(
     window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches
   );
@@ -14,6 +28,7 @@
     } else if (el.getAttribute("src") !== url) {
       el.setAttribute("src", url);
     }
+    el.setAttribute("data-doxtr-theme-synced", "true");
   });
   const hrefAttr = dark ? "data-doxtr-dark-href" : "data-doxtr-light-href";
   document.querySelectorAll("[data-doxtr-dark-href]").forEach((el) => {

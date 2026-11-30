@@ -228,6 +228,24 @@
     display: block;
   }
 
+  html[data-color-scheme="dark"] .doxtr-brand-logo[data-doxtr-auto-invert="true"]:not([data-doxtr-theme-synced="true"]) {
+    filter: brightness(0) invert(1);
+  }
+
+  html:has(> head > meta[name="color-scheme"][content="dark"]) .doxtr-brand-logo[data-doxtr-auto-invert="true"]:not([data-doxtr-theme-synced="true"]) {
+    filter: brightness(0) invert(1);
+  }
+
+  @media (prefers-color-scheme: dark) {
+    html:not([data-color-scheme="light"]) .doxtr-brand-logo[data-doxtr-auto-invert="true"]:not([data-doxtr-theme-synced="true"]) {
+      filter: brightness(0) invert(1);
+    }
+
+    html:has(> head > meta[name="color-scheme"][content="light"]) .doxtr-brand-logo[data-doxtr-auto-invert="true"]:not([data-doxtr-theme-synced="true"]) {
+      filter: none;
+    }
+  }
+
   .doxtr-icon-btn {
     min-width: 36px;
     min-height: 36px;

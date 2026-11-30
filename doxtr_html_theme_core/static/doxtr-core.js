@@ -5,6 +5,7 @@
   const FULL_WIDTH_KEY = "doxtr-full-width";
   const LEFT_SIDEBAR_KEY = "doxtr-sidebar-left-collapsed";
   const RIGHT_SIDEBAR_KEY = "doxtr-sidebar-right-collapsed";
+  let applyingScheme = false;
 
   function isComposingEnter(event) {
     return Boolean(event && (event.isComposing || event.keyCode === 229));
@@ -14,6 +15,22 @@
     return Boolean(
       window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches
     );
+  }
+
+  function resolveColorScheme(mode) {
+    if (mode === "light" || mode === "dark" || mode === "auto") return mode;
+    const root = document.documentElement;
+    const ds = root && root.dataset ? root.dataset.colorScheme : "";
+    if (ds === "light" || ds === "dark") return ds;
+    const meta =
+      (typeof document.getElementById === "function" &&
+        document.getElementById("doxtr-color-scheme-meta")) ||
+      (typeof document.querySelector === "function"
+        ? document.querySelector('meta[name="color-scheme"]')
+        : null);
+    const metaVal = meta ? String(meta.getAttribute("content") || "").trim().toLowerCase() : "";
+    if (metaVal === "light" || metaVal === "dark") return metaVal;
+    return "auto";
   }
 
   function syncPygmentsDark(mode) {
@@ -32,7 +49,7 @@
   }
 
   function syncThemeImages(mode) {
-    const resolved = mode || document.documentElement.dataset.colorScheme || "auto";
+    const resolved = resolveColorScheme(mode);
     const effectiveDark =
       resolved === "dark" || (resolved !== "light" && getOsPrefersDark());
     const srcAttr = effectiveDark ? "data-doxtr-dark-src" : "data-doxtr-light-src";
@@ -46,6 +63,7 @@
       } else if (el.getAttribute("src") !== targetUrl) {
         el.setAttribute("src", targetUrl);
       }
+      el.setAttribute("data-doxtr-theme-synced", "true");
     });
     const hrefAttr = effectiveDark ? "data-doxtr-dark-href" : "data-doxtr-light-href";
     document.querySelectorAll("[data-doxtr-dark-href]").forEach((el) => {
@@ -71,15 +89,20 @@
   function applyColorScheme(mode, persist) {
     const root = document.documentElement;
     const meta = document.getElementById("doxtr-color-scheme-meta");
-    if (mode === "light" || mode === "dark") {
-      root.dataset.colorScheme = mode;
-      if (meta) meta.setAttribute("content", mode);
-    } else {
-      delete root.dataset.colorScheme;
-      if (meta) meta.setAttribute("content", "light dark");
+    applyingScheme = true;
+    try {
+      if (mode === "light" || mode === "dark") {
+        root.dataset.colorScheme = mode;
+        if (meta) meta.setAttribute("content", mode);
+      } else {
+        delete root.dataset.colorScheme;
+        if (meta) meta.setAttribute("content", "light dark");
+      }
+      syncPygmentsDark(mode);
+      syncThemeImages(mode);
+    } finally {
+      applyingScheme = false;
     }
-    syncPygmentsDark(mode);
-    syncThemeImages(mode);
 
     if (persist) {
       try {
@@ -106,30 +129,89 @@
   }
 
   function initThemeImages() {
-    const current = document.documentElement.dataset.colorScheme || "auto";
-    syncThemeImages(current);
-    if (window.matchMedia) {
-      const mq = window.matchMedia("(prefers-color-scheme: dark)");
-      if (mq && typeof mq.addEventListener === "function") {
-        mq.addEventListener("change", () => {
-          if (!document.documentElement.dataset.colorScheme) {
-            syncThemeImages("auto");
-            dispatchThemeChange("auto", getOsPrefersDark());
+    syncThemeImages();
+    document
+      .querySelectorAll('[data-doxtr-dark-src][data-doxtr-auto-invert="true"]')
+      .forEach((el) => {
+        if (
+          el.getAttribute("data-doxtr-error-bound") === "true" ||
+          typeof el.addEventListener !== "function"
+        ) {
+          return;
+        }
+        el.setAttribute("data-doxtr-error-bound", "true");
+        el.addEventListener("error", () => {
+          const lightUrl = el.getAttribute("data-doxtr-light-src");
+          const curUrl = el.tagName === "OBJECT" ? el.getAttribute("data") : el.getAttribute("src");
+          if (lightUrl && curUrl !== lightUrl) {
+            if (el.tagName === "OBJECT") {
+              el.setAttribute("data", lightUrl);
+            } else {
+              el.setAttribute("src", lightUrl);
+            }
+          }
+          if (typeof el.removeAttribute === "function") {
+            el.removeAttribute("data-doxtr-theme-synced");
+          } else {
+            el.setAttribute("data-doxtr-theme-synced", "false");
           }
         });
+      });
+
+    if (window.matchMedia) {
+      const mq = window.matchMedia("(prefers-color-scheme: dark)");
+      const onOsChange = () => {
+        if (resolveColorScheme() === "auto") {
+          syncThemeImages("auto");
+          dispatchThemeChange("auto", getOsPrefersDark());
+        }
+      };
+      if (mq && typeof mq.addEventListener === "function") {
+        mq.addEventListener("change", onOsChange);
+      } else if (mq && typeof mq.addListener === "function") {
+        mq.addListener(onOsChange);
       }
+    }
+
+    if (typeof window.addEventListener === "function") {
+      window.addEventListener("pageshow", (event) => {
+        if (!event || !event.persisted) return;
+        let stored = null;
+        try {
+          stored = window.localStorage.getItem(STORAGE_KEY);
+        } catch (_) {}
+        const nextMode =
+          stored === "light" || stored === "dark" ? stored : resolveColorScheme();
+        applyColorScheme(nextMode, false);
+      });
+      window.addEventListener("storage", (event) => {
+        if (!event || event.key !== STORAGE_KEY) return;
+        const nextMode =
+          event.newValue === "light" || event.newValue === "dark" ? event.newValue : "auto";
+        applyColorScheme(nextMode, false);
+      });
+    }
+
+    if (typeof MutationObserver === "function" && document.documentElement) {
+      const observer = new MutationObserver(() => {
+        if (applyingScheme) return;
+        syncThemeImages();
+      });
+      observer.observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ["data-color-scheme"],
+      });
     }
   }
 
   function initThemeToggle() {
     const btn = document.querySelector("[data-doxtr-theme-toggle]");
     if (!btn) return;
-    const current = document.documentElement.dataset.colorScheme || "auto";
-    applyColorScheme(current, false);
+    applyColorScheme(resolveColorScheme(), false);
     btn.addEventListener("click", () => {
-      const active = document.documentElement.dataset.colorScheme;
+      const active = resolveColorScheme();
       const effectiveDark =
-        active === "dark" || (!active && getOsPrefersDark());
+        active === "dark" || (active !== "light" && getOsPrefersDark());
       applyColorScheme(effectiveDark ? "light" : "dark", true);
     });
   }
@@ -471,7 +553,7 @@
     isComposingEnter,
   };
 
-  document.addEventListener("DOMContentLoaded", () => {
+  function boot() {
     initThemeImages();
     initThemeToggle();
     initLayoutControls();
@@ -479,5 +561,11 @@
     initCopyButtons();
     initScrollRegions();
     initScrollspy();
-  });
+  }
+
+  if (document.readyState === "interactive" || document.readyState === "complete") {
+    boot();
+  } else {
+    document.addEventListener("DOMContentLoaded", boot);
+  }
 })();

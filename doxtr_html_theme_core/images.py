@@ -34,6 +34,11 @@ _ALPHA_THRESHOLD = 128
 _RE_VARIANT_STEM = re.compile(r"^(.*?)(?:([-_])(light|dark))$", re.IGNORECASE)
 _RE_SVG_MASK = re.compile(r"<mask\b[^>]*>.*?</mask>", re.IGNORECASE | re.DOTALL)
 _RE_SVG_DATA_URI = re.compile(r"data:[^\"'()\s<>]+", re.IGNORECASE)
+_RE_SVG_OPEN_TAG = re.compile(r"<svg\b([^>]*?)(/?)>", re.IGNORECASE | re.DOTALL)
+_RE_SVG_DRAWABLE = re.compile(
+    r"<(?:path|rect|circle|ellipse|polygon|polyline|line|text|use)\b",
+    re.IGNORECASE,
+)
 _RE_XML_COLOR_ATTR = re.compile(
     r"(?<![\w-])(fill|stroke|color|stop-color|flood-color|lighting-color)\s*=\s*([\"'])([^\"']+)\2",
     re.IGNORECASE,
@@ -67,6 +72,40 @@ def _get_pil_image() -> Any:
         return Image
     except ImportError:
         return None
+
+
+def _atomic_tmp_path(dst: Path) -> Path:
+    return dst.parent / f".{dst.name}.{os.getpid()}.tmp"
+
+
+def _atomic_copy(src: Path, dst: Path) -> None:
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    if dst.exists() and src.resolve() == dst.resolve():
+        return
+    tmp = _atomic_tmp_path(dst)
+    try:
+        shutil.copy2(src, tmp)
+        os.replace(tmp, dst)
+    except Exception:
+        tmp.unlink(missing_ok=True)
+        raise
+
+
+def _atomic_write_text(dst: Path, text: str, encoding: str = "utf-8") -> None:
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    tmp = _atomic_tmp_path(dst)
+    try:
+        tmp.write_text(text, encoding=encoding)
+        os.replace(tmp, dst)
+    except Exception:
+        tmp.unlink(missing_ok=True)
+        raise
+
+
+def _get_image_pixels(img: Any) -> list[Any]:
+    if hasattr(img, "get_flattened_data"):
+        return list(img.get_flattened_data())
+    return list(img.getdata())
 
 
 def _split_variant_stem(stem: str) -> tuple[str, Optional[str]]:
@@ -110,9 +149,10 @@ def _sample_pixels(img: Any) -> list[tuple[int, int, int]]:
     )
     work = img.convert("RGBA") if has_trans else img.convert("RGB")
     small = work.resize((_SAMPLE_SIZE, _SAMPLE_SIZE), pil_img.LANCZOS)
+    data = _get_image_pixels(small)
     if has_trans:
-        return [(r, g, b) for r, g, b, a in small.getdata() if a > _ALPHA_THRESHOLD]
-    return list(small.getdata())
+        return [(r, g, b) for r, g, b, a in data if a > _ALPHA_THRESHOLD]
+    return data
 
 
 def is_grayscale_image(img: Any) -> bool:
@@ -141,6 +181,39 @@ def is_bright_image(img: Any, threshold: float = 0.65) -> bool:
     return (total_lum / len(pixels)) > threshold
 
 
+def is_transparent_dark_lineart(img: Any) -> bool:
+    """Return True for transparent monochrome dark-ink icons/line art (e.g. ``doxtr_icon``)."""
+    pil_img = _get_pil_image()
+    if pil_img is None:
+        return False
+    has_trans = img.mode in ("RGBA", "LA", "PA") or (
+        img.mode == "P" and "transparency" in getattr(img, "info", {})
+    )
+    if not has_trans or not is_grayscale_image(img):
+        return False
+    rgba = img.convert("RGBA")
+    if max(rgba.size) > 128:
+        rgba.thumbnail((128, 128), pil_img.LANCZOS)
+    pixels = _get_image_pixels(rgba)
+    if not pixels:
+        return False
+    transparent_count = sum(1 for _r, _g, _b, a in pixels if a < _ALPHA_THRESHOLD)
+    if (transparent_count / len(pixels)) < 0.10:
+        return False
+    opaque = [(r, g, b) for r, g, b, a in pixels if a >= _ALPHA_THRESHOLD]
+    if not opaque:
+        return False
+    dark_count = 0
+    bright_count = 0
+    for r, g, b in opaque:
+        lum = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255.0
+        if lum < 0.35:
+            dark_count += 1
+        elif lum > 0.70:
+            bright_count += 1
+    return (dark_count / len(opaque)) >= 0.85 and (bright_count / len(opaque)) < 0.05
+
+
 def _split_alpha(img: Any) -> tuple[Any, Any, bool, str]:
     fmt = img.format or "PNG"
     has_alpha = img.mode in ("RGBA", "LA", "PA") or (
@@ -159,7 +232,22 @@ def _save_with_alpha(result: Any, alpha: Any, has_alpha: bool, dst_path: Path, f
     if has_alpha:
         result = result.convert("RGBA")
         result.putalpha(alpha)
-    result.save(dst_path, format=fmt)
+    dst_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = _atomic_tmp_path(dst_path)
+    try:
+        result.save(tmp, format=fmt)
+        os.replace(tmp, dst_path)
+    except Exception:
+        tmp.unlink(missing_ok=True)
+        raise
+
+
+def _recolour_transparent_lineart_white(img: Any, dst_path: Path) -> None:
+    """Flip dark transparent line-art strokes cleanly to pure ``#FFFFFF`` preserving alpha."""
+    pil_img = _get_pil_image()
+    _rgb_img, alpha, _has_alpha, fmt = _split_alpha(img)
+    white_img = pil_img.new("RGB", img.size, (255, 255, 255))
+    _save_with_alpha(white_img, alpha, True, dst_path, fmt)
 
 
 def _recolour_grayscale_raster(
@@ -178,7 +266,7 @@ def _recolour_grayscale_raster(
         result = pil_img.fromarray(out, mode="RGB")
     except ImportError:
         new_pixels = []
-        for r_val, g_val, b_val in rgb_img.getdata():
+        for r_val, g_val, b_val in _get_image_pixels(rgb_img):
             lum = (r_val + g_val + b_val) / (3.0 * 255.0)
             new_pixels.append((
                 max(0, min(255, round(text_rgb[0] * (1.0 - lum) + page_rgb[0] * lum))),
@@ -254,7 +342,7 @@ def _invert_bright_color_raster(
         import colorsys
 
         new_pixels = []
-        for r_val, g_val, b_val in rgb_img.getdata():
+        for r_val, g_val, b_val in _get_image_pixels(rgb_img):
             h, lum, s = colorsys.rgb_to_hls(r_val / 255.0, g_val / 255.0, b_val / 255.0)
             l_new = max(0.0, min(1.0, invert_peak - (lum * invert_slope)))
             nr, ng, nb = colorsys.hls_to_rgb(h, l_new, s)
@@ -294,6 +382,35 @@ def generate_dark_raster(
     except Exception as exc:
         logger.warning("[Doxtr HTML Images] Failed processing raster %s: %s", src_path.name, exc)
     return False
+
+
+def generate_dark_brand_logo_raster(
+    src_path: Path,
+    dst_path: Path,
+    page_hex: str,
+    brightness_threshold: float = 0.65,
+) -> tuple[bool, bool]:
+    """Create a high-contrast dark brand-logo raster; return ``(created, is_monochrome_lineart)``."""
+    pil_img = _get_pil_image()
+    if pil_img is None:
+        return False, False
+    page_rgb = hex_to_rgb(page_hex)
+    white_rgb = (255, 255, 255)
+    try:
+        with pil_img.open(src_path) as img:
+            img.load()
+            if is_transparent_dark_lineart(img):
+                _recolour_transparent_lineart_white(img, dst_path)
+                return True, True
+            if is_grayscale_image(img):
+                _recolour_grayscale_raster(img, dst_path, white_rgb, page_rgb)
+                return True, False
+            if is_bright_image(img, threshold=brightness_threshold):
+                _invert_bright_color_raster(img, dst_path, white_rgb, page_rgb)
+                return True, False
+    except Exception as exc:
+        logger.warning("[Doxtr HTML Images] Failed processing brand logo %s: %s", src_path.name, exc)
+    return False, False
 
 
 def _resolve_light_dark_css(text: str, mode: str) -> str:
@@ -394,12 +511,34 @@ def _transform_static_svg_dark(svg_text: str, text_hex: str, page_hex: str) -> s
     return work
 
 
+def _inject_implicit_black_svg_color(svg_text: str, text_hex: str) -> str:
+    """Set explicit light color on root ``<svg>`` when shapes use implicit default black."""
+    if not _RE_SVG_DRAWABLE.search(svg_text):
+        return svg_text
+    m = _RE_SVG_OPEN_TAG.search(svg_text)
+    if not m:
+        return svg_text
+    attrs, self_close = m.group(1), m.group(2)
+    extra = []
+    if not re.search(r"\bfill\s*=", attrs, re.IGNORECASE):
+        extra.append(f'fill="{text_hex}"')
+    if not re.search(r"\bcolor\s*=", attrs, re.IGNORECASE):
+        extra.append(f'color="{text_hex}"')
+    if not extra:
+        return svg_text
+    attrs_clean = attrs.rstrip()
+    replacement = f"<svg{attrs_clean} {' '.join(extra)}{self_close}>"
+    return svg_text[: m.start()] + replacement + svg_text[m.end() :]
+
+
 def generate_svg_variants(
     src_path: Path,
     light_dst: Path,
     dark_dst: Path,
     text_hex: str,
     page_hex: str,
+    *,
+    allow_implicit_black: bool = False,
 ) -> bool:
     """Emit explicit light/dark SVGs for ``light-dark()`` or static color SVGs."""
     try:
@@ -413,12 +552,14 @@ def generate_svg_variants(
     else:
         light_svg = orig_text
         dark_svg = _transform_static_svg_dark(orig_text, text_hex, page_hex)
+        if allow_implicit_black and dark_svg == orig_text:
+            dark_svg = _inject_implicit_black_svg_color(orig_text, text_hex)
 
     if dark_svg == orig_text and light_svg == orig_text:
         return False
 
-    light_dst.write_text(light_svg, encoding="utf-8")
-    dark_dst.write_text(dark_svg, encoding="utf-8")
+    _atomic_write_text(light_dst, light_svg)
+    _atomic_write_text(dark_dst, dark_svg)
     return True
 
 
@@ -443,7 +584,7 @@ def _save_generated_manifest(images_dir: Path, generated: set[str]) -> None:
     if not generated:
         return
     manifest = images_dir / _VARIANT_MANIFEST
-    manifest.write_text(json.dumps({"generated": sorted(generated)}), encoding="utf-8")
+    _atomic_write_text(manifest, json.dumps({"generated": sorted(generated)}))
 
 
 def _discover_html_referenced_images(outdir: Path) -> set[str]:
@@ -455,6 +596,63 @@ def _discover_html_referenced_images(outdir: Path) -> set[str]:
         for match in _RE_HTML_REF_IMG.findall(text):
             referenced.add(match)
     return referenced
+
+
+def _copy_sibling_pair(
+    src_file: Path,
+    base_stem: str,
+    ext: str,
+    role: Optional[str],
+    out_dir: Path,
+    search_dirs: list[Path],
+    generated_names: set[str],
+    new_generated: set[str],
+) -> Optional[tuple[str, str]]:
+    """Pair ``src_file`` with an explicit user ``-light`` / ``-dark`` sibling when present."""
+    light_name = f"{base_stem}-light{ext}"
+    dark_name = f"{base_stem}-dark{ext}"
+    light_dst = out_dir / light_name
+    dark_dst = out_dir / dark_name
+
+    if role == "dark":
+        light_sibling = _find_sibling_variant(
+            base_stem, ext, "light", search_dirs, generated_names, images_dir=out_dir
+        )
+        if light_sibling is None:
+            plain_candidates = [d / f"{base_stem}{ext}" for d in search_dirs if d and d.is_dir()]
+            light_sibling = next((c for c in plain_candidates if c.is_file()), None)
+        if light_sibling is None:
+            return None
+        if not light_dst.exists() or light_sibling.resolve() != light_dst.resolve():
+            _atomic_copy(light_sibling, light_dst)
+            new_generated.add(light_name)
+        if not dark_dst.exists() or src_file.resolve() != dark_dst.resolve():
+            _atomic_copy(src_file, dark_dst)
+            new_generated.add(dark_name)
+        return light_name, dark_name
+
+    user_dark = _find_sibling_variant(
+        base_stem, ext, "dark", search_dirs, generated_names, images_dir=out_dir
+    )
+    if user_dark is None:
+        return None
+    user_light = (
+        src_file
+        if role == "light"
+        else (
+            _find_sibling_variant(
+                base_stem, ext, "light", search_dirs, generated_names, images_dir=out_dir
+            )
+            or src_file
+        )
+    )
+    if not light_dst.exists() or user_light.resolve() != light_dst.resolve():
+        _atomic_copy(user_light, light_dst)
+        new_generated.add(light_name)
+    if not dark_dst.exists() or user_dark.resolve() != dark_dst.resolve():
+        _atomic_copy(user_dark, dark_dst)
+        new_generated.add(dark_name)
+    return light_name, dark_name
 
 
 def _build_pair_for_source(
@@ -478,54 +676,25 @@ def _build_pair_for_source(
     if out_filename in generated_names:
         return None
 
-    if role == "dark":
-        light_sibling = _find_sibling_variant(
-            base_stem, ext, "light", search_dirs, generated_names, images_dir=images_dir
-        )
-        if light_sibling is None:
-            plain_candidates = [d / f"{base_stem}{ext}" for d in search_dirs if d and d.is_dir()]
-            light_sibling = next((c for c in plain_candidates if c.is_file()), None)
-        if light_sibling is None:
-            return None
-        light_name = f"{base_stem}-light{ext}"
-        dark_name = f"{base_stem}-dark{ext}"
-        light_dst = images_dir / light_name
-        dark_dst = images_dir / dark_name
-        if light_sibling.resolve() != light_dst.resolve():
-            shutil.copy2(light_sibling, light_dst)
-            new_generated.add(light_name)
-        if src_file.resolve() != dark_dst.resolve():
-            shutil.copy2(src_file, dark_dst)
-            new_generated.add(dark_name)
-        return light_name, dark_name
-
-    # Role is None (base image) or 'light'
-    user_dark = _find_sibling_variant(
-        base_stem, ext, "dark", search_dirs, generated_names, images_dir=images_dir
+    sibling_pair = _copy_sibling_pair(
+        src_file,
+        base_stem,
+        ext,
+        role,
+        images_dir,
+        search_dirs,
+        generated_names,
+        new_generated,
     )
+    if sibling_pair is not None:
+        return sibling_pair
+    if role == "dark":
+        return None
+
     light_name = f"{base_stem}-light{ext}"
     dark_name = f"{base_stem}-dark{ext}"
     light_dst = images_dir / light_name
     dark_dst = images_dir / dark_name
-
-    if user_dark is not None:
-        user_light = (
-            src_file
-            if role == "light"
-            else (
-                _find_sibling_variant(
-                    base_stem, ext, "light", search_dirs, generated_names, images_dir=images_dir
-                )
-                or src_file
-            )
-        )
-        if user_light.resolve() != light_dst.resolve():
-            shutil.copy2(user_light, light_dst)
-            new_generated.add(light_name)
-        if user_dark.resolve() != dark_dst.resolve():
-            shutil.copy2(user_dark, dark_dst)
-            new_generated.add(dark_name)
-        return light_name, dark_name
 
     # No user-provided dark sibling: auto-generate when possible
     if ext_lower == SVG_EXTENSION:
@@ -545,11 +714,96 @@ def _build_pair_for_source(
             page_hex,
             brightness_threshold=brightness_threshold,
         ):
-            if src_file.resolve() != light_dst.resolve():
-                shutil.copy2(src_file, light_dst)
+            if not light_dst.exists() or src_file.resolve() != light_dst.resolve():
+                _atomic_copy(src_file, light_dst)
                 new_generated.add(light_name)
             new_generated.add(dark_name)
             return light_name, dark_name
+
+    return None
+
+
+def ensure_brand_logo_variants(
+    src_path: Path,
+    dest_name: str,
+    static_dir: Path,
+    search_dirs: list[Path],
+    dark_palette: dict[str, str],
+    brightness_threshold: float = 0.65,
+) -> Optional[tuple[str, str, bool]]:
+    """Materialize brand logo and its high-contrast dark variant in ``static_dir``.
+
+    Returns ``(light_name, dark_name, is_monochrome_lineart)`` or ``None``.
+    """
+    if not src_path.is_file():
+        return None
+    static_dir.mkdir(parents=True, exist_ok=True)
+    base_dst = static_dir / dest_name
+    _atomic_copy(src_path, base_dst)
+
+    stem, ext = os.path.splitext(dest_name)
+    ext_lower = ext.lower()
+    if ext_lower not in SUPPORTED_EXTENSIONS:
+        return None
+
+    base_stem, role = _split_variant_stem(stem)
+    generated_before = _load_generated_manifest(static_dir)
+    new_generated = set(generated_before)
+
+    sibling_pair = _copy_sibling_pair(
+        src_path,
+        base_stem,
+        ext,
+        role,
+        static_dir,
+        search_dirs,
+        generated_before,
+        new_generated,
+    )
+    if sibling_pair is not None:
+        _save_generated_manifest(static_dir, new_generated)
+        return sibling_pair[0], sibling_pair[1], False
+    if role == "dark":
+        return None
+
+    light_name = f"{base_stem}-light{ext}"
+    dark_name = f"{base_stem}-dark{ext}"
+    light_dst = static_dir / light_name
+    dark_dst = static_dir / dark_name
+    page_hex = str(dark_palette.get("page") or "#242424")
+
+    if ext_lower == SVG_EXTENSION:
+        created = generate_svg_variants(
+            src_path,
+            light_dst,
+            dark_dst,
+            "#FFFFFF",
+            page_hex,
+            allow_implicit_black=True,
+        )
+        if not created:
+            return None
+        if src_path.resolve() != light_dst.resolve():
+            new_generated.add(light_name)
+        new_generated.add(dark_name)
+        _save_generated_manifest(static_dir, new_generated)
+        return light_name, dark_name, False
+
+    if ext_lower in RASTER_EXTENSIONS:
+        created, is_lineart = generate_dark_brand_logo_raster(
+            src_path,
+            dark_dst,
+            page_hex,
+            brightness_threshold=brightness_threshold,
+        )
+        if not created:
+            return None
+        if base_dst.resolve() != light_dst.resolve():
+            _atomic_copy(src_path, light_dst)
+            new_generated.add(light_name)
+        new_generated.add(dark_name)
+        _save_generated_manifest(static_dir, new_generated)
+        return light_name, dark_name, is_lineart
 
     return None
 
@@ -675,7 +929,7 @@ def rewrite_html_files(
             )
 
         if updated != orig:
-            html_file.write_text(updated, encoding="utf-8")
+            _atomic_write_text(html_file, updated)
 
 
 def collect_html_image_opt_outs(app: Any, doctree: Any) -> None:
@@ -694,15 +948,13 @@ def collect_html_image_opt_outs(app: Any, doctree: Any) -> None:
 
 def process_html_theme_images(app: Any, dark_palette: dict[str, str]) -> dict[str, tuple[str, str]]:
     """Generate/pair ``-light``/``-dark`` images and rewrite built HTML attributes."""
-    if not to_bool(getattr(app.config, "doxtr_html_dark_images", True), default=True):
-        return {}
-
     outdir = Path(app.outdir)
     images_dir = outdir / "_images"
     srcdir = Path(str(app.srcdir))
     text_hex = str(dark_palette.get("text") or "#DBDBDB")
     page_hex = str(dark_palette.get("page") or "#242424")
     threshold = float(getattr(app.config, "doxtr_dark_image_brightness_threshold", 0.65) or 0.65)
+    adapt_content_images = to_bool(getattr(app.config, "doxtr_html_dark_images", True), default=True)
 
     exclude_patterns = list(
         getattr(app.config, "doxtr_image_exclude_patterns", None)
@@ -714,11 +966,12 @@ def process_html_theme_images(app: Any, dark_palette: dict[str, str]) -> dict[st
         os.path.basename(u) for u in (getattr(app.env, "_doxtr_image_skip", set()) or set())
     )
 
-    generated_before = _load_generated_manifest(images_dir) if images_dir.is_dir() else set()
-    new_generated: set[str] = set(generated_before)
     image_variants: dict[str, tuple[str, str]] = {}
 
-    if images_dir.is_dir():
+    if adapt_content_images and images_dir.is_dir():
+        generated_before = _load_generated_manifest(images_dir)
+        new_generated: set[str] = set(generated_before)
+
         # Map output filename -> original source directories from Sphinx env.images
         src_dir_by_out_name: dict[str, list[Path]] = {}
         env_images = getattr(app.env, "images", {}) or {}
@@ -776,7 +1029,8 @@ def process_html_theme_images(app: Any, dark_palette: dict[str, str]) -> dict[st
 
         _save_generated_manifest(images_dir, new_generated)
 
-    # Also support user-provided or auto-generated dark logos (default core icon or html_logo) in _static/
+    # Always support high-contrast dark brand logos (default core icon, theme logo, or html_logo)
+    # in _static/, regardless of content-image opt-out flags or wildcard exclude patterns.
     static_variants: dict[str, tuple[str, str]] = {}
     static_dir = outdir / "_static"
     static_logo_candidates: dict[str, Path] = {}
@@ -788,27 +1042,23 @@ def process_html_theme_images(app: Any, dark_palette: dict[str, str]) -> dict[st
         html_logo_src = Path(app.confdir) / str(html_logo)
         static_logo_candidates.setdefault(os.path.basename(str(html_logo)), html_logo_src)
 
-    if static_logo_candidates and static_dir.is_dir():
-        logo_gen_before = _load_generated_manifest(static_dir)
-        logo_gen_after = set(logo_gen_before)
+    if static_logo_candidates:
         for logo_name, logo_src in static_logo_candidates.items():
             logo_out = static_dir / logo_name
-            if not logo_out.is_file() or _is_excluded(logo_name, exclude_patterns, skip_names):
+            source_file = logo_src if logo_src.is_file() else logo_out
+            if not source_file.is_file():
                 continue
-            pair = _build_pair_for_source(
-                logo_out,
+            search_dirs = [logo_src.parent, Path(app.confdir), static_dir]
+            res = ensure_brand_logo_variants(
+                source_file,
                 logo_name,
                 static_dir,
-                [logo_src.parent, Path(app.confdir), static_dir],
-                logo_gen_before,
-                text_hex,
-                page_hex,
-                threshold,
-                logo_gen_after,
+                search_dirs,
+                dark_palette,
+                brightness_threshold=threshold,
             )
-            if pair is not None:
-                static_variants[logo_name] = pair
-        _save_generated_manifest(static_dir, logo_gen_after)
+            if res is not None:
+                static_variants[logo_name] = (res[0], res[1])
 
     rewrite_html_files(outdir, image_variants, static_variants)
     return image_variants

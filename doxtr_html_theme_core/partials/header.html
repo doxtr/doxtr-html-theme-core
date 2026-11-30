@@ -41,6 +41,9 @@
           data-doxtr-light-src="{{ doxtr_logo_light_url|e }}"
           data-doxtr-dark-src="{{ doxtr_logo_dark_url|e }}"
           {%- endif %}
+          {%- if doxtr_logo_auto_invert %}
+          data-doxtr-auto-invert="true"
+          {%- endif %}
         />
         {%- endif %}
         <span class="doxtr-brand-name">{{ (doxtr_header_title or theme_brand_name or shorttitle)|e }}</span>

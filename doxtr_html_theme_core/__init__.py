@@ -26,9 +26,13 @@ from doxtr_theme_core import (
 )
 from doxtr_theme_core.fonts import collect_font_files
 
-from .images import collect_html_image_opt_outs, process_html_theme_images
+from .images import (
+    collect_html_image_opt_outs,
+    ensure_brand_logo_variants,
+    process_html_theme_images,
+)
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 logger = logging.getLogger(__name__)
 
@@ -147,6 +151,9 @@ def _write_tokens_and_fonts(app: Any) -> None:
             if not dst.is_file() or src_path.resolve() != dst.resolve():
                 shutil.copy2(src_path, dst)
 
+    spec = get_active_theme(app.config) or DEFAULT_CORE_THEME_SPEC
+    _ensure_resolved_brand_logo(app, spec, context=None)
+
 
 def _is_external_asset(raw: str) -> bool:
     low = raw.strip().lower()
@@ -246,16 +253,12 @@ def _resolve_header_titles(
     return header_title, (full_title or header_title)
 
 
-def _to_static_url(
+def _record_static_logo_file(
     app: Any,
-    context: dict[str, Any],
-    ext_url: str | None,
     src_path: Path | None,
     *,
     auto_adapt: bool = False,
 ) -> str:
-    if ext_url:
-        return ext_url
     if src_path is None:
         return ""
     dest_name = src_path.name
@@ -270,11 +273,157 @@ def _to_static_url(
             adapt_map = {}
             app._doxtr_static_logo_auto_adapt = adapt_map
         adapt_map[dest_name] = src_path
+    return dest_name
 
+
+def _static_rel_url(context: dict[str, Any], ext_url: str | None, dest_name: str) -> str:
+    if ext_url:
+        return ext_url
+    if not dest_name:
+        return ""
     pathto = context.get("pathto")
     if callable(pathto):
         return str(pathto(f"_static/{dest_name}", 1))
     return f"_static/{dest_name}"
+
+
+def _to_static_url(
+    app: Any,
+    context: dict[str, Any],
+    ext_url: str | None,
+    src_path: Path | None,
+    *,
+    auto_adapt: bool = False,
+) -> str:
+    if ext_url:
+        return ext_url
+    dest_name = _record_static_logo_file(app, src_path, auto_adapt=auto_adapt)
+    return _static_rel_url(context, None, dest_name)
+
+
+def _resolve_brand_logo_sources(
+    app: Any,
+    spec: Any,
+    context: dict[str, Any] | None = None,
+) -> tuple[bool, Any, Any, bool]:
+    """Return ``(disabled, raw_light, raw_dark, is_default_icon)`` for the header logo."""
+    config = app.config
+    theme_opts = dict(getattr(config, "html_theme_options", None) or {})
+    ctx = context or {}
+    doxtr_branding = dict(getattr(config, "doxtr_branding", None) or {})
+
+    theme_logo_light = ctx.get("theme_logo_light") or theme_opts.get("logo_light")
+    theme_logo_dark = ctx.get("theme_logo_dark") or theme_opts.get("logo_dark")
+    theme_logo = ctx.get("theme_logo") or theme_opts.get("logo")
+    brand_logo_light = doxtr_branding.get("logo_light")
+    brand_logo_dark = doxtr_branding.get("logo_dark")
+    brand_logo = doxtr_branding.get("logo")
+    sphinx_logo = getattr(config, "html_logo", None)
+    spec_logo_light = getattr(spec.branding, "logo_light", "")
+    spec_logo_dark = getattr(spec.branding, "logo_dark", "")
+
+    if _is_disabled_logo(theme_logo) or (
+        not theme_logo and not theme_logo_light and _is_disabled_logo(brand_logo)
+    ):
+        return True, "", "", False
+    if theme_logo_light or theme_logo_dark or theme_logo:
+        return False, (theme_logo_light or theme_logo), (theme_logo_dark or ""), False
+    if brand_logo_light or brand_logo_dark or brand_logo:
+        return False, (brand_logo_light or brand_logo), (brand_logo_dark or ""), False
+    if sphinx_logo:
+        return False, sphinx_logo, "", False
+    if spec_logo_light or spec_logo_dark:
+        return False, spec_logo_light, spec_logo_dark, False
+    try:
+        return False, str(get_default_icon_path(small=True)), "", True
+    except FileNotFoundError:
+        return False, "", "", False
+
+
+def _ensure_resolved_brand_logo(
+    app: Any,
+    spec: Any,
+    context: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Resolve and materialize brand logo light/dark assets into ``_static``."""
+    disabled, raw_light, raw_dark, is_default_icon = _resolve_brand_logo_sources(app, spec, context)
+    outdir = getattr(app, "outdir", None)
+    static_dir = Path(outdir) / "_static" if outdir else None
+    cache_key = (disabled, str(raw_light or ""), str(raw_dark or ""))
+
+    cache = getattr(app, "_doxtr_resolved_brand_logo_cache", None)
+    if not isinstance(cache, dict):
+        cache = {}
+        app._doxtr_resolved_brand_logo_cache = cache
+    cached = cache.get(cache_key)
+    if cached is not None:
+        dark_gen = str(cached.get("dark_generated_name") or "")
+        light_dest = str(cached.get("light_dest") or "")
+        if static_dir is None or (
+            (not dark_gen or (static_dir / dark_gen).is_file())
+            and (not light_dest or (static_dir / light_dest).is_file())
+        ):
+            return cached
+
+    if disabled:
+        result: dict[str, Any] = {
+            "disabled": True,
+            "light_ext": None,
+            "light_dest": "",
+            "dark_ext": None,
+            "dark_dest": "",
+            "auto_invert": False,
+            "base_path": None,
+            "dark_generated_name": "",
+        }
+        cache[cache_key] = result
+        return result
+
+    light_ext, light_path = _resolve_local_asset(app, raw_light)
+    dark_ext, dark_path = _resolve_local_asset(app, raw_dark)
+    has_explicit_dark = bool(dark_ext or dark_path)
+
+    light_dest = _record_static_logo_file(app, light_path, auto_adapt=(not has_explicit_dark))
+    dark_dest = _record_static_logo_file(app, dark_path, auto_adapt=False)
+    auto_invert = False
+    dark_generated_name = dark_dest if has_explicit_dark and dark_path is not None else ""
+
+    if not has_explicit_dark and light_path is not None:
+        if static_dir is not None:
+            _, _, dark_palette, _, _ = _resolve_html_palettes(app.config)
+            threshold = float(
+                getattr(app.config, "doxtr_dark_image_brightness_threshold", 0.65) or 0.65
+            )
+            confdir = Path(str(getattr(app, "confdir", "") or "."))
+            variants = ensure_brand_logo_variants(
+                light_path,
+                light_path.name,
+                static_dir,
+                [light_path.parent, confdir, static_dir],
+                dark_palette,
+                brightness_threshold=threshold,
+            )
+            if variants is not None:
+                light_dest, dark_dest, is_lineart = variants
+                dark_generated_name = dark_dest
+                auto_invert = bool(is_lineart or is_default_icon)
+            else:
+                auto_invert = bool(is_default_icon)
+        else:
+            auto_invert = bool(is_default_icon)
+
+    result = {
+        "disabled": False,
+        "light_ext": light_ext,
+        "light_dest": light_dest,
+        "dark_ext": dark_ext,
+        "dark_dest": dark_dest,
+        "auto_invert": auto_invert,
+        "base_path": light_path,
+        "dark_generated_name": dark_generated_name,
+    }
+    cache[cache_key] = result
+    return result
 
 
 def _resolve_logo_and_favicon(
@@ -286,53 +435,14 @@ def _resolve_logo_and_favicon(
     """Resolve header logo (light/dark) and default favicon with theme-core icon fallback."""
     config = app.config
     doxtr_branding = dict(getattr(config, "doxtr_branding", None) or {})
-    theme_logo_light = context.get("theme_logo_light")
-    theme_logo_dark = context.get("theme_logo_dark")
-    theme_logo = context.get("theme_logo")
-    brand_logo_light = doxtr_branding.get("logo_light")
-    brand_logo_dark = doxtr_branding.get("logo_dark")
-    brand_logo = doxtr_branding.get("logo")
-    sphinx_logo = getattr(config, "html_logo", None)
-    spec_logo_light = getattr(spec.branding, "logo_light", "")
-    spec_logo_dark = getattr(spec.branding, "logo_dark", "")
+    resolved = _ensure_resolved_brand_logo(app, spec, context)
 
-    raw_light: Any = ""
-    raw_dark: Any = ""
-    disabled = False
-
-    if _is_disabled_logo(theme_logo) or (not theme_logo and not theme_logo_light and _is_disabled_logo(brand_logo)):
-        disabled = True
-    elif theme_logo_light or theme_logo_dark or theme_logo:
-        raw_light = theme_logo_light or theme_logo
-        raw_dark = theme_logo_dark or ""
-    elif brand_logo_light or brand_logo_dark or brand_logo:
-        raw_light = brand_logo_light or brand_logo
-        raw_dark = brand_logo_dark or ""
-    elif sphinx_logo:
-        raw_light = sphinx_logo
-    elif spec_logo_light or spec_logo_dark:
-        raw_light = spec_logo_light
-        raw_dark = spec_logo_dark
-    else:
-        try:
-            raw_light = str(get_default_icon_path(small=True))
-        except FileNotFoundError:
-            raw_light = ""
-
-    if disabled:
-        light_url = ""
-        dark_url = ""
-    else:
-        light_ext, light_path = _resolve_local_asset(app, raw_light)
-        dark_ext, dark_path = _resolve_local_asset(app, raw_dark)
-        has_explicit_dark = bool(dark_ext or dark_path)
-        light_url = _to_static_url(
-            app, context, light_ext, light_path, auto_adapt=(not has_explicit_dark)
-        )
-        dark_url = _to_static_url(app, context, dark_ext, dark_path, auto_adapt=False)
+    light_url = _static_rel_url(context, resolved.get("light_ext"), str(resolved.get("light_dest") or ""))
+    dark_url = _static_rel_url(context, resolved.get("dark_ext"), str(resolved.get("dark_dest") or ""))
 
     context["doxtr_logo_light_url"] = light_url
     context["doxtr_logo_dark_url"] = dark_url
+    context["doxtr_logo_auto_invert"] = bool(resolved.get("auto_invert"))
     alt_override = str(context.get("theme_logo_alt", "") or "").strip()
     if alt_override:
         context["doxtr_logo_alt"] = alt_override
@@ -343,15 +453,43 @@ def _resolve_logo_and_favicon(
 
     if not context.get("favicon_url") and not getattr(config, "html_favicon", None):
         fav_raw: Any = doxtr_branding.get("favicon") or getattr(spec.branding, "favicon", "")
+        is_default_fav = False
         if not fav_raw:
             try:
                 fav_raw = str(get_default_icon_path(small=True))
+                is_default_fav = True
             except FileNotFoundError:
                 fav_raw = ""
         fav_ext, fav_path = _resolve_local_asset(app, fav_raw)
         fav_url = _to_static_url(app, context, fav_ext, fav_path, auto_adapt=False)
         if fav_url:
             context["favicon_url"] = fav_url
+        if fav_path is not None:
+            dark_fav_name = ""
+            base_path = resolved.get("base_path")
+            if (
+                base_path is not None
+                and Path(base_path).resolve() == fav_path.resolve()
+                and resolved.get("dark_generated_name")
+            ):
+                dark_fav_name = str(resolved["dark_generated_name"])
+            elif is_default_fav and getattr(app, "outdir", None):
+                _, _, dark_palette, _, _ = _resolve_html_palettes(app.config)
+                threshold = float(
+                    getattr(app.config, "doxtr_dark_image_brightness_threshold", 0.65) or 0.65
+                )
+                fav_pair = ensure_brand_logo_variants(
+                    fav_path,
+                    fav_path.name,
+                    Path(app.outdir) / "_static",
+                    [fav_path.parent, Path(str(getattr(app, "confdir", "") or "."))],
+                    dark_palette,
+                    brightness_threshold=threshold,
+                )
+                if fav_pair is not None:
+                    dark_fav_name = fav_pair[1]
+            if dark_fav_name:
+                context["doxtr_favicon_dark_url"] = _static_rel_url(context, None, dark_fav_name)
 
 
 def _on_doctree_resolved(app: Any, doctree: Any, docname: str) -> None:

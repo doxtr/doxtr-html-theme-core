@@ -6,6 +6,13 @@
 {%- include "partials/pygments_sync.html" -%}
 {%- endblock %}
 
+{%- block extrahead %}
+{{ super() }}
+{%- if doxtr_favicon_dark_url %}
+<link rel="icon" href="{{ doxtr_favicon_dark_url|e }}" media="(prefers-color-scheme: dark)" />
+{%- endif %}
+{%- endblock %}
+
 {%- block body_tag %}<body class="doxtr-body" data-doxtr-brand="{{ doxtr_active_brand|default('core')|e }}">{% endblock -%}
 
 {%- block header %}

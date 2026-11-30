@@ -860,3 +860,178 @@ html_theme = "{foreign_theme}"
     assert "doxtr-core.css" not in html_f
     assert "doxtr-tokens.css" not in html_f
     assert "doxtr-core.js" not in html_f
+
+
+def test_brand_icon_high_contrast_white_opt_out_resilience_and_runtime_sync(tmp_path: Path) -> None:
+    from PIL import Image
+
+    # 1. Default icon still gets pure white dark variant even when content image adaptation
+    #    is disabled or wildcard-excluded.
+    src1 = tmp_path / "src_brand"
+    out1 = tmp_path / "out_brand"
+    src1.mkdir()
+    Image.new("RGBA", (24, 24), (255, 255, 255, 255)).save(src1 / "docimg.png")
+    (src1 / "conf.py").write_text(
+        """
+extensions = ["doxtr_html_theme_core"]
+html_theme = "doxtr_core"
+project = "Brand Icon Resilience"
+doxtr_html_dark_images = False
+doxtr_image_exclude_patterns = ["*.png"]
+""",
+        encoding="utf-8",
+    )
+    (src1 / "index.rst").write_text(
+        """
+Welcome
+=======
+
+.. image:: docimg.png
+""",
+        encoding="utf-8",
+    )
+    _run_sphinx(src1, out1)
+
+    dark_icon_path = out1 / "_static" / "doxtr_icon_small-dark.png"
+    assert dark_icon_path.is_file()
+    assert not (out1 / "_images" / "docimg-dark.png").exists()
+
+    with Image.open(dark_icon_path) as dark_icon:
+        rgba = dark_icon.convert("RGBA")
+        pixels = list(rgba.get_flattened_data()) if hasattr(rgba, "get_flattened_data") else list(rgba.getdata())
+        transparent = [px for px in pixels if px[3] == 0]
+        opaque = [px for px in pixels if px[3] >= 128]
+        assert len(transparent) > len(pixels) * 0.5
+        assert len(opaque) > 100
+        assert all(px[:3] == (255, 255, 255) for px in opaque)
+
+    html1 = (out1 / "index.html").read_text(encoding="utf-8")
+    assert 'data-doxtr-light-src="_static/doxtr_icon_small-light.png"' in html1
+    assert 'data-doxtr-dark-src="_static/doxtr_icon_small-dark.png"' in html1
+    assert 'data-doxtr-auto-invert="true"' in html1
+    assert '<link rel="icon" href="_static/doxtr_icon_small.png"' in html1
+    assert '<link rel="icon" href="_static/doxtr_icon_small-dark.png" media="(prefers-color-scheme: dark)"' in html1
+
+    # 2. Implicit-black SVG brand logo generates a crisp #FFFFFF dark variant
+    src2 = tmp_path / "src_svg_logo"
+    out2 = tmp_path / "out_svg_logo"
+    src2.mkdir()
+    (src2 / "brand.svg").write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">'
+        '<path d="M2 2h20v20H2z"/></svg>',
+        encoding="utf-8",
+    )
+    (src2 / "conf.py").write_text(
+        """
+extensions = ["doxtr_html_theme_core"]
+html_theme = "doxtr_core"
+project = "SVG Icon"
+html_theme_options = {"logo": "brand.svg"}
+""",
+        encoding="utf-8",
+    )
+    (src2 / "index.rst").write_text("SVG Icon\n========\n\nBody.\n", encoding="utf-8")
+    _run_sphinx(src2, out2)
+
+    assert (out2 / "_static" / "brand-light.svg").is_file()
+    svg_dark = (out2 / "_static" / "brand-dark.svg").read_text(encoding="utf-8")
+    assert 'fill="#FFFFFF"' in svg_dark
+    html2 = (out2 / "index.html").read_text(encoding="utf-8")
+    assert 'data-doxtr-dark-src="_static/brand-dark.svg"' in html2
+
+    # 3. Runtime sync script + doxtr-core.js handle meta[content="dark"], pageshow, storage, and onerror fallback
+    m_sync = re.search(
+        r"<script>\s*(\(\(\) => \{[^<]*?data-doxtr-dark-src[^<]*?\}\)\(\);)\s*</script>",
+        html1,
+    )
+    assert m_sync is not None
+    sync_script = m_sync.group(1)
+    core_js = (out1 / "_static" / "doxtr-core.js").resolve()
+
+    node_runtime = """
+const fs = require("node:fs");
+const vm = require("node:vm");
+const assert = require("node:assert/strict");
+
+function makeNode(tag, attrs) {
+  const listeners = {};
+  return {
+    tagName: tag,
+    attrs: { ...attrs },
+    dataset: {},
+    listeners,
+    getAttribute(k) { return Object.prototype.hasOwnProperty.call(this.attrs, k) ? this.attrs[k] : null; },
+    setAttribute(k, v) { this.attrs[k] = String(v); },
+    removeAttribute(k) { delete this.attrs[k]; },
+    addEventListener(type, fn) { (listeners[type] = listeners[type] || []).push(fn); },
+    emit(type, ev) { for (const fn of listeners[type] || []) fn(ev || {}); },
+  };
+}
+
+const logo = makeNode("IMG", {
+  class: "doxtr-brand-logo",
+  src: "_static/doxtr_icon_small-light.png",
+  "data-doxtr-light-src": "_static/doxtr_icon_small-light.png",
+  "data-doxtr-dark-src": "_static/doxtr_icon_small-dark.png",
+  "data-doxtr-auto-invert": "true",
+});
+const meta = makeNode("META", { content: "dark" });
+const toggle = makeNode("BUTTON", {});
+const storage = {};
+const docListeners = {};
+const winListeners = {};
+
+const doc = {
+  documentElement: { dataset: {} },
+  getElementById(id) { return id === "doxtr-color-scheme-meta" ? meta : null; },
+  querySelector(sel) {
+    if (sel === "[data-doxtr-theme-toggle]") return toggle;
+    if (sel === 'meta[name="color-scheme"]') return meta;
+    return null;
+  },
+  querySelectorAll(sel) {
+    if (sel === "[data-doxtr-dark-src]") return [logo];
+    if (sel === '[data-doxtr-dark-src][data-doxtr-auto-invert="true"]') return [logo];
+    return [];
+  },
+  addEventListener(type, fn) { (docListeners[type] = docListeners[type] || []).push(fn); },
+};
+
+const win = {
+  document: doc,
+  matchMedia: () => ({ matches: false, addEventListener() {} }),
+  addEventListener(type, fn) { (winListeners[type] = winListeners[type] || []).push(fn); },
+  localStorage: {
+    getItem(k) { return Object.prototype.hasOwnProperty.call(storage, k) ? storage[k] : null; },
+    setItem(k, v) { storage[k] = String(v); },
+    removeItem(k) { delete storage[k]; },
+  },
+  HTMLDialogElement: function() {},
+};
+win.window = win;
+
+// Inline footer sync reads <meta name="color-scheme" content="dark"> even without dataset.colorScheme
+vm.runInNewContext(process.argv[1], win);
+assert.equal(logo.getAttribute("src"), "_static/doxtr_icon_small-dark.png");
+assert.equal(logo.getAttribute("data-doxtr-theme-synced"), "true");
+
+// Boot doxtr-core.js
+vm.runInNewContext(fs.readFileSync(process.argv[2], "utf8"), win);
+for (const fn of docListeners.DOMContentLoaded || []) fn();
+assert.equal(logo.getAttribute("src"), "_static/doxtr_icon_small-dark.png");
+
+// Cross-tab storage update -> light
+for (const fn of winListeners.storage || []) fn({ key: "doxtr-color-scheme", newValue: "light" });
+assert.equal(logo.getAttribute("src"), "_static/doxtr_icon_small-light.png");
+
+// Back/forward cache restore (pageshow.persisted) reads localStorage -> dark
+storage["doxtr-color-scheme"] = "dark";
+for (const fn of winListeners.pageshow || []) fn({ persisted: true });
+assert.equal(logo.getAttribute("src"), "_static/doxtr_icon_small-dark.png");
+
+// If dark image fails to load, revert to light src & clear synced marker so CSS filter takes over
+logo.emit("error", {});
+assert.equal(logo.getAttribute("src"), "_static/doxtr_icon_small-light.png");
+assert.equal(logo.getAttribute("data-doxtr-theme-synced"), null);
+"""
+    subprocess.run(["node", "-e", node_runtime, sync_script, str(core_js)], check=True)
