@@ -28,7 +28,7 @@ from doxtr_theme_core.fonts import collect_font_files
 
 from .images import collect_html_image_opt_outs, process_html_theme_images
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"
 
 logger = logging.getLogger(__name__)
 
@@ -43,9 +43,12 @@ def _is_html_builder(app: Any) -> bool:
     builder = getattr(app, "builder", None)
     if builder is None:
         return False
+    name = str(getattr(builder, "name", "") or "").lower()
+    if name.startswith("epub"):
+        return False
     return (
         getattr(builder, "format", None) == "html"
-        or getattr(builder, "name", "") in HTML_BUILDERS
+        or name in HTML_BUILDERS
     )
 
 
@@ -382,6 +385,8 @@ def _inject_page_context(
     context: dict[str, Any],
     doctree: Any,
 ) -> None:
+    if not _is_html_builder(app):
+        return
     spec = get_active_theme(app.config) or DEFAULT_CORE_THEME_SPEC
     scheme = str(getattr(app.config, "doxtr_color_scheme", "auto") or "auto").lower()
     if scheme not in {"auto", "light", "dark"}:

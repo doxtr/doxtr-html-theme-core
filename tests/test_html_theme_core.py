@@ -769,3 +769,34 @@ html_theme_options = {"logo": "none"}
     html4 = (out4 / "index.html").read_text(encoding="utf-8")
     assert '<span class="doxtr-brand-name">Text Only Header</span>' in html4
     assert 'class="doxtr-brand-logo"' not in html4
+
+
+def test_epub_builder_skips_html_hooks() -> None:
+    from types import SimpleNamespace
+    from doxtr_html_theme_core import _inject_page_context, _is_html_builder, _on_builder_inited
+
+    class _DummyApp:
+        def __init__(self, name: str, fmt: str = "html") -> None:
+            self.builder = SimpleNamespace(name=name, format=fmt)
+            self.config = SimpleNamespace()
+            self.css: list[str] = []
+            self.js: list[str] = []
+
+        def add_css_file(self, filename: str, **_kw: object) -> None:
+            self.css.append(filename)
+
+        def add_js_file(self, filename: str, **_kw: object) -> None:
+            self.js.append(filename)
+
+    for epub_name in ("epub", "epub3"):
+        epub_app = _DummyApp(epub_name, "html")
+        assert _is_html_builder(epub_app) is False
+        _on_builder_inited(epub_app)
+        assert epub_app.css == []
+        assert epub_app.js == []
+        ctx: dict[str, object] = {}
+        _inject_page_context(epub_app, "index", "page.html", ctx, None)
+        assert ctx == {}
+
+    for html_name in ("html", "dirhtml", "singlehtml"):
+        assert _is_html_builder(_DummyApp(html_name, "html")) is True
