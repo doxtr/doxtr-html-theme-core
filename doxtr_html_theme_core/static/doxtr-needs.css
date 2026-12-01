@@ -1,0 +1,391 @@
+/* doxtr-html-theme-core: WCAG-compliant light/dark overrides for sphinx-needs (unlayered, priority 850) */
+
+:root {
+  --sn-color-bg-gray: var(--dd-surface-alt);
+  --sn-color-bg-lightgray: var(--dd-surface);
+  --sn-color-bg-green: var(--dd-tint-success);
+  --sn-color-bg-red: var(--dd-tint-danger);
+  --sn-color-bg-yellow: var(--dd-tint-warning);
+  --sn-color-bg-blue: var(--dd-tint-info);
+
+  --sn-color-border-lightgray: var(--dd-border);
+  --sn-color-border-green: var(--dd-success);
+  --sn-color-border-red: var(--dd-danger);
+  --sn-color-border-yellow: var(--dd-warning);
+  --sn-color-border-blue: var(--dd-info);
+
+  --sn-color-bar-green: var(--dd-success);
+  --sn-color-bar-red: var(--dd-danger);
+  --sn-color-bar-yellow: var(--dd-warning);
+  --sn-color-bar-orange: var(--dd-accent);
+  --sn-color-bar-blue: var(--dd-info);
+
+  --sn-color-need-border: var(--dd-border);
+  --sn-color-need-row-border: var(--dd-border);
+  --sn-color-need-bg: var(--dd-surface);
+  --sn-color-need-bg-head: var(--dd-surface-alt);
+
+  --sn-color-complete-bg-head: var(--dd-surface-alt);
+  --sn-color-complete-bg-foot: var(--dd-surface-alt);
+
+  --sn-color-table-label: var(--dd-text);
+  --sn-color-table-btn-border: var(--dd-border);
+  --sn-color-table-popover-bg: var(--dd-surface);
+  --sn-color-table-popover-fg: var(--dd-text);
+
+  --sn-color-debug-btn-border: var(--dd-border);
+  --sn-color-debug-btn-on-text: var(--dd-danger);
+  --sn-color-debug-btn-off-text: var(--dd-info);
+
+  --sn-color-forbidden-dead-link: var(--dd-danger);
+}
+
+/* Interactive needstable widget tokens & controls */
+div.needstable {
+  --needstable-label-color: var(--dd-text);
+  --needstable-border-color: var(--dd-border);
+  --needstable-focus-color: var(--dd-accent);
+  --needstable-popover-bg: var(--dd-surface);
+  --needstable-popover-color: var(--dd-text);
+  --needstable-hover-bg: var(--dd-surface-alt);
+  --needstable-current-bg: var(--dd-primary);
+  color: var(--dd-text);
+  margin-block: 1.15rem;
+}
+
+div.needstable div.needstable-controls,
+div.needstable div.needstable-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
+  margin: 0.6rem 0;
+  color: var(--dd-text);
+}
+
+div.needstable div.needstable-footer {
+  justify-content: space-between;
+}
+
+div.needstable label.needstable-search,
+div.needstable label.needstable-page-size,
+div.needstable label.needstable-columns-item {
+  color: var(--dd-text);
+}
+
+div.needstable .needstable-status {
+  color: var(--dd-text-muted);
+}
+
+div.needstable input.needstable-search-input {
+  background-color: var(--dd-surface);
+  color: var(--dd-text);
+  border: 1px solid var(--dd-border);
+  border-radius: var(--doxtr-radius-sm, 0.35rem);
+  padding: 0.3rem 0.6rem;
+  min-height: 2rem;
+}
+
+div.needstable input.needstable-search-input::placeholder {
+  color: var(--dd-text-muted);
+  opacity: 1;
+}
+
+div.needstable select.needstable-page-size-select {
+  background-color: var(--dd-surface);
+  color: var(--dd-text);
+  border: 1px solid var(--dd-border);
+  border-radius: var(--doxtr-radius-sm, 0.35rem);
+  padding: 0.25rem 0.5rem;
+  min-height: 2rem;
+}
+
+div.needstable select.needstable-page-size-select option {
+  background-color: var(--dd-surface);
+  color: var(--dd-text);
+}
+
+div.needstable button.needstable-button,
+div.needstable button.needstable-page,
+div.needstable details.needstable-columns > summary {
+  background-color: var(--dd-surface);
+  color: var(--dd-text);
+  border: 1px solid var(--dd-border);
+  border-radius: var(--doxtr-radius-sm, 0.35rem);
+  padding: 0.25rem 0.65rem;
+  min-height: 2rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1.3;
+  cursor: pointer;
+}
+
+div.needstable details.needstable-columns {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+div.needstable button.needstable-button:hover:not(:disabled),
+div.needstable button.needstable-page:hover:not(:disabled),
+div.needstable details.needstable-columns > summary:hover {
+  background-color: var(--dd-surface-alt);
+  border-color: var(--dd-primary);
+  color: var(--dd-text);
+}
+
+div.needstable button.needstable-page[aria-current="page"],
+div.needstable button.needstable-page[aria-current="page"]:hover {
+  background-color: var(--dd-primary);
+  color: var(--dd-on-primary);
+  border-color: var(--dd-primary);
+  font-weight: 700;
+}
+
+div.needstable button.needstable-button:disabled,
+div.needstable button.needstable-page:disabled {
+  background-color: var(--dd-surface);
+  color: var(--dd-text-muted);
+  border-color: var(--dd-border);
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+div.needstable div.needstable-columns-list {
+  background-color: var(--dd-surface);
+  color: var(--dd-text);
+  border: 1px solid var(--dd-border);
+  border-radius: var(--doxtr-radius-sm, 0.35rem);
+  box-shadow: 0 8px 24px color-mix(in oklab, #000000 22%, transparent);
+  z-index: 30;
+}
+
+div.needstable div.needstable-columns-list input[type="checkbox"] {
+  accent-color: var(--dd-primary);
+}
+
+div.needstable :focus-visible {
+  outline: 2px solid var(--dd-accent);
+  outline-offset: 2px;
+}
+
+div.needstable button.needstable-sort {
+  color: inherit;
+  font-weight: inherit;
+}
+
+/* Needtable static & interactive tables */
+table.NEEDS_TABLE.NEEDS_TABLE,
+table.NEEDS_DATATABLES.NEEDS_DATATABLES {
+  background-color: var(--dd-bg);
+  color: var(--dd-text);
+  border-collapse: collapse;
+  width: 100%;
+}
+
+table.NEEDS_TABLE.NEEDS_TABLE > caption,
+table.NEEDS_DATATABLES.NEEDS_DATATABLES > caption {
+  color: var(--dd-text);
+  font-weight: 600;
+  text-align: start;
+  padding-bottom: 0.4rem;
+}
+
+table.NEEDS_TABLE.NEEDS_TABLE th,
+table.NEEDS_TABLE.NEEDS_TABLE td,
+table.NEEDS_DATATABLES.NEEDS_DATATABLES th,
+table.NEEDS_DATATABLES.NEEDS_DATATABLES td {
+  border: 1px solid var(--dd-border);
+  padding: 0.55rem 0.75rem;
+}
+
+table.NEEDS_TABLE.NEEDS_TABLE thead th,
+table.NEEDS_DATATABLES.NEEDS_DATATABLES thead th {
+  background-color: var(--dd-surface-alt);
+  color: var(--dd-text);
+  border-color: var(--dd-border);
+  font-weight: 600;
+}
+
+table.NEEDS_TABLE.NEEDS_TABLE thead th p,
+table.NEEDS_DATATABLES.NEEDS_DATATABLES thead th p,
+table.NEEDS_TABLE.NEEDS_TABLE thead th a,
+table.NEEDS_DATATABLES.NEEDS_DATATABLES thead th a {
+  color: inherit;
+  margin: 0;
+}
+
+table.NEEDS_TABLE.NEEDS_TABLE tbody td,
+table.NEEDS_DATATABLES.NEEDS_DATATABLES tbody td {
+  color: var(--dd-text);
+}
+
+table.NEEDS_TABLE.NEEDS_TABLE tbody td p,
+table.NEEDS_DATATABLES.NEEDS_DATATABLES tbody td p {
+  margin: 0;
+  color: inherit;
+}
+
+table.NEEDS_TABLE.NEEDS_TABLE tbody td a,
+table.NEEDS_DATATABLES.NEEDS_DATATABLES tbody td a {
+  color: var(--dd-link, var(--dd-primary));
+}
+
+/* Zebra striping responds dynamically after client-side sort */
+table.NEEDS_TABLE.NEEDS_TABLE > tbody > tr:nth-child(odd),
+table.NEEDS_DATATABLES.NEEDS_DATATABLES > tbody > tr:nth-child(odd) {
+  background-color: var(--dd-bg);
+}
+
+table.NEEDS_TABLE.NEEDS_TABLE > tbody > tr:nth-child(even),
+table.NEEDS_DATATABLES.NEEDS_DATATABLES > tbody > tr:nth-child(even) {
+  background-color: var(--dd-surface);
+}
+
+table.NEEDS_TABLE.NEEDS_TABLE > tbody > tr:not([class*="needs_"]):hover,
+table.NEEDS_DATATABLES.NEEDS_DATATABLES > tbody > tr:not([class*="needs_"]):hover {
+  background-color: var(--dd-surface-alt);
+}
+
+table.NEEDS_TABLE.NEEDS_TABLE tr.need_part,
+table.NEEDS_DATATABLES.NEEDS_DATATABLES tr.need_part {
+  background-color: var(--dd-surface);
+  color: var(--dd-text);
+}
+
+/* Status rows (also fixes upstream need_style.css missing comma on tr.needs_in_progress) */
+table.NEEDS_TABLE.NEEDS_TABLE > tbody > tr.needs_green,
+table.NEEDS_DATATABLES.NEEDS_DATATABLES > tbody > tr.needs_green,
+table.NEEDS_TABLE.NEEDS_TABLE > tbody > tr.needs_implemented,
+table.NEEDS_DATATABLES.NEEDS_DATATABLES > tbody > tr.needs_implemented {
+  background-color: var(--dd-tint-success) !important;
+  color: var(--dd-text);
+}
+
+table.NEEDS_TABLE.NEEDS_TABLE > tbody > tr.needs_red,
+table.NEEDS_DATATABLES.NEEDS_DATATABLES > tbody > tr.needs_red,
+table.NEEDS_TABLE.NEEDS_TABLE > tbody > tr.needs_open,
+table.NEEDS_DATATABLES.NEEDS_DATATABLES > tbody > tr.needs_open {
+  background-color: var(--dd-tint-danger) !important;
+  color: var(--dd-text);
+}
+
+table.NEEDS_TABLE.NEEDS_TABLE > tbody > tr.needs_yellow,
+table.NEEDS_DATATABLES.NEEDS_DATATABLES > tbody > tr.needs_yellow,
+table.NEEDS_TABLE.NEEDS_TABLE > tbody > tr.needs_in_progress,
+table.NEEDS_DATATABLES.NEEDS_DATATABLES > tbody > tr.needs_in_progress {
+  background-color: var(--dd-tint-warning) !important;
+  color: var(--dd-text);
+}
+
+table.NEEDS_TABLE.NEEDS_TABLE > tbody > tr.needs_blue,
+table.NEEDS_DATATABLES.NEEDS_DATATABLES > tbody > tr.needs_blue {
+  background-color: var(--dd-tint-info) !important;
+  color: var(--dd-text);
+}
+
+table.NEEDS_TABLE.NEEDS_TABLE > tbody > tr.needs_gray,
+table.NEEDS_DATATABLES.NEEDS_DATATABLES > tbody > tr.needs_gray {
+  background-color: var(--dd-surface-alt) !important;
+  color: var(--dd-text);
+}
+
+/* Individual need cards */
+table.need.need.need {
+  background-color: var(--dd-surface);
+  color: var(--dd-text);
+  border: 1px solid var(--dd-border);
+  border-radius: var(--doxtr-radius, 0.5rem);
+}
+
+table.need.need.need > tbody > tr.head {
+  background-color: var(--dd-surface-alt);
+  color: var(--dd-text);
+}
+
+table.need.need.need > tbody > tr > td {
+  color: var(--dd-text);
+}
+
+table.need.need.need a {
+  color: var(--dd-link, var(--dd-primary));
+}
+
+table.need.need.need span.needs_label {
+  color: var(--dd-text-muted);
+  font-weight: 600;
+}
+
+table.need.need.need span.needs_collapse,
+table.need.need.need span.needs_collapse svg {
+  color: var(--dd-text);
+  fill: currentColor;
+}
+
+/* Notices */
+p.needs_filter_warning,
+p.needs_max_items_notice {
+  background-color: var(--dd-tint-warning);
+  color: var(--dd-text);
+  border: 1px solid var(--dd-warning);
+  border-inline-start-width: 4px;
+  border-radius: var(--doxtr-radius-sm, 0.35rem);
+  padding: 0.55rem 0.85rem;
+}
+
+/* Legacy DataTables (< sphinx-needs 9.0) compatibility */
+.dataTables_wrapper,
+.dataTables_wrapper .dataTables_length,
+.dataTables_wrapper .dataTables_filter,
+.dataTables_wrapper .dataTables_info,
+.dataTables_wrapper .dataTables_paginate {
+  color: var(--dd-text) !important;
+}
+
+.dataTables_wrapper .dataTables_filter input,
+.dataTables_wrapper .dataTables_length select {
+  background-color: var(--dd-surface);
+  color: var(--dd-text);
+  border: 1px solid var(--dd-border);
+  border-radius: var(--doxtr-radius-sm, 0.35rem);
+  padding: 0.25rem 0.5rem;
+}
+
+.dataTables_wrapper .dataTables_paginate .paginate_button {
+  color: var(--dd-text) !important;
+  background: var(--dd-surface) !important;
+  border: 1px solid var(--dd-border) !important;
+  border-radius: var(--doxtr-radius-sm, 0.35rem);
+}
+
+.dataTables_wrapper .dataTables_paginate .paginate_button.current,
+.dataTables_wrapper .dataTables_paginate .paginate_button.current:hover {
+  background: var(--dd-primary) !important;
+  color: var(--dd-on-primary) !important;
+  border-color: var(--dd-primary) !important;
+}
+
+.dataTables_wrapper .dataTables_paginate .paginate_button.disabled {
+  color: var(--dd-text-muted) !important;
+  opacity: 0.6;
+}
+
+@media (forced-colors: active) {
+  div.needstable input.needstable-search-input,
+  div.needstable select.needstable-page-size-select,
+  div.needstable button.needstable-button,
+  div.needstable button.needstable-page,
+  div.needstable details.needstable-columns > summary,
+  div.needstable div.needstable-columns-list {
+    border: 1px solid CanvasText;
+  }
+
+  div.needstable button.needstable-page[aria-current="page"] {
+    background-color: Highlight;
+    color: HighlightText;
+    border-color: Highlight;
+  }
+}

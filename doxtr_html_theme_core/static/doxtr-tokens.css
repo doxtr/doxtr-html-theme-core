@@ -5,11 +5,16 @@
   --dd-font-heading: system-ui, -apple-system, 'Segoe UI', sans-serif;
   --dd-font-mono: ui-monospace, 'Cascadia Mono', 'SFMono-Regular', monospace;
   --dd-primary: #183060;
+  --dd-on-primary: #ffffff;
   --dd-secondary: #0369a1;
   --dd-info: #0284c7;
   --dd-success: #15803d;
   --dd-warning: #b45309;
   --dd-danger: #b91c1c;
+  --dd-tint-success: #e8f7ee;
+  --dd-tint-danger: #fdecec;
+  --dd-tint-warning: #fef4e6;
+  --dd-tint-info: #e8f5fc;
   --dd-bg: #ffffff;
   --dd-text: #0f172a;
   --dd-text-muted: #475569;
@@ -22,11 +27,16 @@
 @media (prefers-color-scheme: dark) {
   :root {
     --dd-primary: #78b4f0;
+    --dd-on-primary: #181a1f;
     --dd-secondary: #38bdf8;
     --dd-info: #60c8e8;
     --dd-success: #4ade80;
     --dd-warning: #fbbf24;
     --dd-danger: #f87171;
+    --dd-tint-success: #20372b;
+    --dd-tint-danger: #3a2326;
+    --dd-tint-warning: #382f1f;
+    --dd-tint-info: #1f333f;
     --dd-bg: #181a1f;
     --dd-text: #f1f5f9;
     --dd-text-muted: #94a3b8;

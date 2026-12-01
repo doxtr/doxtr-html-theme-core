@@ -487,6 +487,13 @@
     const tables = document.querySelectorAll(".doxtr-article table");
     tables.forEach((table) => {
       if (table.closest(".doxtr-scroll-region")) return;
+      if (
+        table.classList.contains("NEEDS_DATATABLES") ||
+        table.classList.contains("need") ||
+        table.closest(".needstable, .needstable_wrapper")
+      ) {
+        return;
+      }
       const region = document.createElement("div");
       region.className = "doxtr-scroll-region";
       region.setAttribute("tabindex", "0");

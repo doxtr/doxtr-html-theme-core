@@ -89,7 +89,7 @@
   }
 
   a {
-    color: var(--dd-primary);
+    color: var(--dd-link, var(--dd-primary));
     text-underline-offset: 0.16em;
   }
 

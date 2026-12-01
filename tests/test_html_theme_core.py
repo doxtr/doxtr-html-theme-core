@@ -1035,3 +1035,228 @@ assert.equal(logo.getAttribute("src"), "_static/doxtr_icon_small-light.png");
 assert.equal(logo.getAttribute("data-doxtr-theme-synced"), null);
 """
     subprocess.run(["node", "-e", node_runtime, sync_script, str(core_js)], check=True)
+
+
+def test_html_theme_core_sphinx_needs_tables_and_scroll_region_exclusion(tmp_path: Path) -> None:
+    # 1. Non-needs site must not load doxtr-needs.css
+    src_plain = tmp_path / "src_plain"
+    out_plain = tmp_path / "out_plain"
+    src_plain.mkdir()
+    (src_plain / "conf.py").write_text(
+        'extensions = ["doxtr_html_theme_core"]\nhtml_theme = "doxtr_core"\nproject = "Plain"\n',
+        encoding="utf-8",
+    )
+    (src_plain / "index.rst").write_text("Plain\n=====\n\nHello.\n", encoding="utf-8")
+    _run_sphinx(src_plain, out_plain)
+    assert "doxtr-needs.css" not in (out_plain / "index.html").read_text(encoding="utf-8")
+
+    # 2. Site with sphinx_needs: cards + interactive datatables + static table + status rows
+    src = tmp_path / "src_needs"
+    out = tmp_path / "out_needs"
+    src.mkdir()
+    (src / "conf.py").write_text(
+        """
+extensions = ["doxtr_html_theme_core", "sphinx_needs"]
+html_theme = "doxtr_core"
+project = "Needs Core"
+""",
+        encoding="utf-8",
+    )
+    (src / "index.rst").write_text(
+        """
+Needs Demo
+==========
+
+.. req:: First Requirement
+   :id: REQ_001
+   :status: open
+   :tags: core
+
+   Description referencing :need:`SPEC_001` and `Sphinx <https://www.sphinx-doc.org/>`_ and :np:`part one <P1>`.
+
+.. spec:: First Spec
+   :id: SPEC_001
+   :status: implemented
+   :links: REQ_001
+
+   Implemented specification.
+
+.. req:: Active Requirement
+   :id: REQ_002
+   :status: in_progress
+
+   In-progress requirement.
+
+.. req:: Info Requirement
+   :id: REQ_003
+   :status: blue
+
+   Informational row.
+
+.. req:: Muted Requirement
+   :id: REQ_004
+   :status: gray
+
+   Muted gray row.
+
+.. needtable:: Interactive Table
+   :columns: id, title, status, outgoing
+   :style: datatables
+   :style_row: needs_[[copy('status')]]
+   :show_parts:
+   :show_filters:
+
+.. needtable:: Static Table
+   :columns: id, title, status
+   :style: table
+   :style_row: needs_[[copy('status')]]
+   :show_filters:
+
+Regular Table
+-------------
+
++---+---+
+| A | B |
++===+===+
+| 1 | 2 |
++---+---+
+""",
+        encoding="utf-8",
+    )
+    _run_sphinx(src, out)
+
+    idx_html = (out / "index.html").read_text(encoding="utf-8")
+    needs_css_path = out / "_static" / "doxtr-needs.css"
+    assert needs_css_path.is_file()
+    needs_css = needs_css_path.read_text(encoding="utf-8")
+    tokens_css = (out / "_static" / "doxtr-tokens.css").read_text(encoding="utf-8")
+    core_js = (out / "_static" / "doxtr-core.js").resolve()
+
+    assert "in oklch" not in needs_css
+    assert "--sn-color-table-label: var(--dd-text);" in needs_css
+    assert "--needstable-popover-bg: var(--dd-surface);" in needs_css
+    assert "tr.needs_in_progress" in needs_css
+    assert "doxtr-needs.css" in idx_html
+
+    # CSS load order: sphinx-needs modern.css & needstable.css MUST come BEFORE doxtr-needs.css
+    pos_doxtr_needs = idx_html.index("doxtr-needs.css")
+    assert idx_html.index("modern.css") < pos_doxtr_needs
+    if "needstable.css" in idx_html:
+        assert idx_html.index("needstable.css") < pos_doxtr_needs
+
+    # Render artifacts present
+    assert "NEEDS_DATATABLES" in idx_html
+    assert "NEEDS_TABLE" in idx_html
+    assert "needs_open" in idx_html
+    assert "needs_implemented" in idx_html
+    assert "needs_in_progress" in idx_html
+
+    # WCAG check on light and dark tokens powering needs controls and status rows
+    root_m = re.search(r":root\s*\{(.*?)\}", tokens_css, re.DOTALL)
+    dark_m = re.search(
+        r"@media\s*\(prefers-color-scheme:\s*dark\)\s*\{\s*:root\s*\{(.*?)\}",
+        tokens_css,
+        re.DOTALL,
+    )
+    assert root_m is not None and dark_m is not None
+    for mode, block in (("light", root_m.group(1)), ("dark", dark_m.group(1))):
+        vmap = {
+            k.strip(): v.strip()
+            for k, v in re.findall(r"(--dd-[a-z0-9-]+)\s*:\s*([^;]+);", block)
+        }
+        assert get_contrast_ratio(vmap["--dd-text"], vmap["--dd-surface"]) >= 4.5, mode
+        assert get_contrast_ratio(vmap["--dd-on-primary"], vmap["--dd-primary"]) >= 4.5, mode
+        for tint_k in ("--dd-tint-success", "--dd-tint-danger", "--dd-tint-warning", "--dd-tint-info"):
+            assert get_contrast_ratio(vmap["--dd-text"], vmap[tint_k]) >= 4.5, f"{mode} {tint_k}"
+            assert get_contrast_ratio(vmap["--dd-link"], vmap[tint_k]) >= 4.5, f"{mode} {tint_k}"
+
+    # Node DOM simulation: initScrollRegions must skip NEEDS_DATATABLES & need cards, wrap regular table
+    node_scroll_check = """
+const fs = require("node:fs");
+const vm = require("node:vm");
+const assert = require("node:assert/strict");
+
+function makeEl(tag, classes) {
+  const el = {
+    tagName: tag,
+    children: [],
+    parentNode: null,
+    attributes: {},
+    className: (classes || []).join(" "),
+    classList: {
+      _set: new Set(classes || []),
+      contains(c) { return this._set.has(c); },
+      add(c) { this._set.add(c); },
+    },
+    setAttribute(k, v) { this.attributes[k] = String(v); },
+    getAttribute(k) { return this.attributes[k] ?? null; },
+    appendChild(child) {
+      child.parentNode = this;
+      this.children.push(child);
+      return child;
+    },
+    insertBefore(newNode, refNode) {
+      newNode.parentNode = this;
+      const idx = this.children.indexOf(refNode);
+      if (idx >= 0) this.children.splice(idx, 0, newNode);
+      else this.children.push(newNode);
+      return newNode;
+    },
+    closest(sel) {
+      let cur = this;
+      const tokens = sel.split(",").map((s) => s.trim().replace(/^\\./, ""));
+      while (cur) {
+        for (const t of tokens) {
+          if (cur.classList && cur.classList.contains(t)) return cur;
+        }
+        cur = cur.parentNode;
+      }
+      return null;
+    },
+    addEventListener() {},
+  };
+  return el;
+}
+
+const article = makeEl("DIV", ["doxtr-article"]);
+const dtTable = makeEl("TABLE", ["NEEDS_DATATABLES"]);
+const cardTable = makeEl("TABLE", ["need"]);
+const plainTable = makeEl("TABLE", ["docutils"]);
+const nsWrap = makeEl("DIV", ["needstable"]);
+const innerNsTable = makeEl("TABLE", ["docutils"]);
+nsWrap.appendChild(innerNsTable);
+article.appendChild(dtTable);
+article.appendChild(cardTable);
+article.appendChild(plainTable);
+article.appendChild(nsWrap);
+
+const docListeners = {};
+const win = {
+  document: {
+    documentElement: { dataset: {} },
+    getElementById: () => null,
+    createElement: (tag) => makeEl(tag.toUpperCase(), []),
+    querySelector: () => null,
+    querySelectorAll(sel) {
+      if (sel === ".doxtr-article table") return [dtTable, cardTable, plainTable, innerNsTable];
+      return [];
+    },
+    addEventListener(type, fn) { (docListeners[type] = docListeners[type] || []).push(fn); },
+  },
+  matchMedia: () => ({ matches: false, addEventListener() {} }),
+  addEventListener() {},
+  localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+  HTMLDialogElement: function() {},
+};
+win.window = win;
+
+vm.runInNewContext(fs.readFileSync(process.argv[1], "utf8"), win);
+for (const fn of docListeners.DOMContentLoaded || []) fn();
+
+assert.equal(dtTable.parentNode, article);
+assert.equal(cardTable.parentNode, article);
+assert.equal(innerNsTable.parentNode, nsWrap);
+assert.equal(plainTable.parentNode.className, "doxtr-scroll-region");
+assert.equal(plainTable.parentNode.parentNode, article);
+"""
+    subprocess.run(["node", "-e", node_scroll_check, str(core_js)], check=True)

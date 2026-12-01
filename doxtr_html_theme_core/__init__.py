@@ -6,6 +6,7 @@ import shutil
 from pathlib import Path
 from typing import Any
 
+from sphinx.highlighting import PygmentsBridge
 from sphinx.util import logging
 
 from doxtr_theme_core import (
@@ -13,6 +14,8 @@ from doxtr_theme_core import (
     DOXTR_SEMANTIC_PALETTE,
     DOXTR_SEMANTIC_PALETTE_DARK_DEFAULTS,
     add_config_value_if_missing,
+    collect_font_files,
+    collect_theme_fonts,
     compute_dark_palette,
     deep_update,
     enforce_pygments_css_wcag,
@@ -21,10 +24,9 @@ from doxtr_theme_core import (
     get_active_theme,
     get_ai_style_guidance,
     get_default_icon_path,
-    get_registered_fonts,
+    has_explicit_brand_config,
     register_renderer,
 )
-from doxtr_theme_core.fonts import collect_font_files
 
 from .images import (
     collect_html_image_opt_outs,
@@ -32,7 +34,7 @@ from .images import (
     process_html_theme_images,
 )
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
 logger = logging.getLogger(__name__)
 
@@ -60,6 +62,13 @@ def _is_html_builder(app: Any) -> bool:
     return True
 
 
+def _has_sphinx_needs(app: Any) -> bool:
+    exts = set((getattr(app, "extensions", None) or {}).keys())
+    cfg_exts = getattr(getattr(app, "config", None), "extensions", None) or ()
+    exts.update(str(e) for e in cfg_exts)
+    return bool({"sphinx_needs", "sphinxcontrib.needs"} & exts)
+
+
 def _resolve_html_palettes(
     config: Any,
 ) -> tuple[Any, dict[str, str], dict[str, str], float, bool]:
@@ -83,16 +92,18 @@ def _resolve_html_palettes(
         deep_update(dark_base, deep_update(raw_dark, extra_dark)),
         strategy=strategy,
     )
-    wcag_level = float(getattr(config, "doxtr_wcag_level", None) or 4.5)
+    wcag_level = float(
+        getattr(config, "doxtr_wcag_level", None) or getattr(spec, "wcag_level", 4.5) or 4.5
+    )
     wcag_debug = bool(getattr(config, "doxtr_wcag_color_debug", False))
     return spec, light_palette, dark_palette, wcag_level, wcag_debug
 
 
-def build_runtime_tokens_css(config: Any) -> str:
+def build_runtime_tokens_css(config: Any, confdir: Any = None) -> str:
     """Compile CSS tokens + ``@font-face`` rules for the active brand & config."""
     spec, light_palette, dark_palette, wcag_level, wcag_debug = _resolve_html_palettes(config)
 
-    registered = get_registered_fonts()
+    registered = collect_theme_fonts(config, confdir=confdir, spec=spec)
     font_faces = generate_css_font_faces(registered, url_prefix="fonts/") if registered else ""
 
     fonts = spec.fonts
@@ -102,6 +113,7 @@ def build_runtime_tokens_css(config: Any) -> str:
         css_body_stack=fonts.css_body_stack,
         css_heading_stack=fonts.css_heading_stack,
         css_mono_stack=fonts.css_mono_stack,
+        heading_fonts=getattr(fonts, "heading_fonts", None) or None,
         font_faces_css=font_faces,
         wcag_level=wcag_level,
         wcag_color_debug=wcag_debug,
@@ -114,8 +126,9 @@ def _write_tokens_and_fonts(app: Any) -> None:
     outdir = Path(app.outdir)
     static_dir = outdir / "_static"
     static_dir.mkdir(parents=True, exist_ok=True)
+    confdir = getattr(app, "confdir", None)
 
-    css_text = build_runtime_tokens_css(app.config)
+    css_text = build_runtime_tokens_css(app.config, confdir=confdir)
     (static_dir / "doxtr-tokens.css").write_text(css_text, encoding="utf-8")
 
     _, light_palette, dark_palette, wcag_level, wcag_debug = _resolve_html_palettes(app.config)
@@ -135,7 +148,7 @@ def _write_tokens_and_fonts(app: Any) -> None:
             )
             pyg_path.write_text(rewritten, encoding="utf-8")
 
-    font_files = collect_font_files(get_registered_fonts())
+    font_files = collect_font_files(collect_theme_fonts(app.config, confdir=confdir))
     if font_files:
         fonts_out = static_dir / "fonts"
         fonts_out.mkdir(parents=True, exist_ok=True)
@@ -210,24 +223,22 @@ def _resolve_header_titles(
     project_raw = str(getattr(config, "project", "") or "").strip()
     html_title_raw = str(getattr(config, "html_title", "") or "").strip()
     html_short_raw = str(getattr(config, "html_short_title", "") or "").strip()
-    brand_display = (
-        str(getattr(spec.branding, "display_name", "") or "").strip()
-        if spec.name not in {"core", "aubergine"}
-        else ""
-    )
+    brand_display = str(getattr(spec.branding, "display_name", "") or "").strip()
+    brand_short = str(getattr(spec.branding, "short_name", "") or "").strip()
+    explicit_brand = has_explicit_brand_config(config)
 
     if "html_title" in raw_cfg and html_title_raw:
         full_title = html_title_raw
     elif "project" in raw_cfg and project_raw:
         full_title = project_raw
-    elif brand_display:
+    elif explicit_brand and brand_display:
         full_title = brand_display
     else:
         full_title = (
             root_doc_title
             or project_raw
             or str(context.get("docstitle", "") or "").strip()
-            or str(getattr(spec.branding, "display_name", "") or "").strip()
+            or brand_display
         )
 
     explicit_short_html_title = (
@@ -235,10 +246,8 @@ def _resolve_header_titles(
         if ("html_short_title" in raw_cfg or (html_short_raw and html_short_raw != html_title_raw))
         else ""
     )
-    brand_short = (
-        str(getattr(spec.branding, "short_name", "") or "").strip()
-        if spec.name not in {"core", "aubergine"}
-        else ""
+    user_set_title = ("html_title" in raw_cfg and bool(html_title_raw)) or (
+        "project" in raw_cfg and bool(project_raw)
     )
     candidates = [
         str(context.get("theme_short_name", "") or "").strip(),
@@ -246,8 +255,9 @@ def _resolve_header_titles(
         explicit_short_html_title,
         str(context.get("theme_brand_name", "") or "").strip(),
         str(doxtr_branding.get("display_name", "") or "").strip(),
-        brand_short,
+        brand_short if (explicit_brand and not user_set_title) else "",
         full_title,
+        brand_short,
     ]
     header_title = next((c for c in candidates if c), "")
     return header_title, (full_title or header_title)
@@ -500,8 +510,47 @@ def _on_doctree_resolved(app: Any, doctree: Any, docname: str) -> None:
 def _on_builder_inited(app: Any) -> None:
     if not _is_html_builder(app):
         return
+    spec = get_active_theme(app.config) or DEFAULT_CORE_THEME_SPEC
+    raw_cfg = getattr(app.config, "_raw_config", None) or {}
+    overrides = getattr(app.config, "_overrides", None) or {}
+
+    brand_html_opts = dict(getattr(spec, "html_options", None) or {})
+    if brand_html_opts:
+        builder = app.builder
+        theme = getattr(builder, "theme", None)
+        supported = (
+            set(theme.get_options({}).keys()) if theme is not None else set(brand_html_opts.keys())
+        )
+        filtered_opts = {k: v for k, v in brand_html_opts.items() if k in supported}
+        if filtered_opts:
+            existing_cfg_opts = dict(getattr(app.config, "html_theme_options", None) or {})
+            app.config.html_theme_options = deep_update(dict(filtered_opts), existing_cfg_opts)
+            existing_builder_opts = dict(getattr(builder, "theme_options", None) or {})
+            builder.theme_options = deep_update(dict(filtered_opts), existing_builder_opts)
+
+    if (
+        getattr(spec, "pygments_style", None)
+        and "pygments_style" not in raw_cfg
+        and "pygments_style" not in overrides
+    ):
+        app.config.pygments_style = spec.pygments_style
+        app.builder.highlighter = PygmentsBridge("html", spec.pygments_style)
+
+    if (
+        getattr(spec, "pygments_dark_style", None)
+        and "pygments_dark_style" not in raw_cfg
+        and "pygments_dark_style" not in overrides
+    ):
+        try:
+            app.config.pygments_dark_style = spec.pygments_dark_style
+        except Exception:
+            pass
+        app.builder.dark_highlighter = PygmentsBridge("html", spec.pygments_dark_style)
+
     app.add_css_file("doxtr-tokens.css", priority=150)
     app.add_css_file("doxtr-core.css", priority=175)
+    if _has_sphinx_needs(app):
+        app.add_css_file("doxtr-needs.css", priority=850)
     app.add_js_file("doxtr-core.js", priority=600)
 
 
