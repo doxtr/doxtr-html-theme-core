@@ -51,3 +51,12 @@ doxtr_semantic_palette = {
     "dark": {"primary": "#93C5FD", "page": "#0F172A"},
 }
 ```
+
+## Preview
+
+Rendered from [doxamples](https://github.com/doxtr/doxamples).
+
+| Light Mode | Dark Mode |
+| --- | --- |
+| ![Core HTML Light](previews/doxamples-html-core-light.png) | ![Core HTML Dark](previews/doxamples-html-core-dark.png) |
+

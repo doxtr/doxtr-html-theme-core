@@ -11,12 +11,9 @@ from sphinx.util import logging
 
 from doxtr_theme_core import (
     DEFAULT_CORE_THEME_SPEC,
-    DOXTR_SEMANTIC_PALETTE,
-    DOXTR_SEMANTIC_PALETTE_DARK_DEFAULTS,
     add_config_value_if_missing,
     collect_font_files,
     collect_theme_fonts,
-    compute_dark_palette,
     deep_update,
     enforce_pygments_css_wcag,
     generate_css_font_faces,
@@ -26,6 +23,7 @@ from doxtr_theme_core import (
     get_default_icon_path,
     has_explicit_brand_config,
     register_renderer,
+    resolve_theme_palettes,
 )
 
 from .images import (
@@ -34,7 +32,7 @@ from .images import (
     process_html_theme_images,
 )
 
-__version__ = "0.4.0"
+__version__ = "0.4.1"
 
 logger = logging.getLogger(__name__)
 
@@ -72,30 +70,8 @@ def _has_sphinx_needs(app: Any) -> bool:
 def _resolve_html_palettes(
     config: Any,
 ) -> tuple[Any, dict[str, str], dict[str, str], float, bool]:
-    """Resolve light/dark semantic palettes and WCAG thresholds from Sphinx config."""
-    spec = get_active_theme(config) or DEFAULT_CORE_THEME_SPEC
-    raw_palette = dict(getattr(config, "doxtr_semantic_palette", {}) or {})
-    raw_dark = raw_palette.pop("dark", {}) if isinstance(raw_palette.get("dark"), dict) else {}
-
-    light_base = spec.light.to_semantic_dict() if spec.light else dict(DOXTR_SEMANTIC_PALETTE)
-    light_palette = deep_update(light_base, raw_palette)
-
-    dark_base = (
-        spec.dark.to_semantic_dict()
-        if spec.dark is not None
-        else dict(DOXTR_SEMANTIC_PALETTE_DARK_DEFAULTS)
-    )
-    extra_dark = dict(getattr(config, "doxtr_dark_semantic_palette", {}) or {})
-    strategy = getattr(config, "doxtr_dark_mode_strategy", spec.dark_strategy) or "auto"
-    dark_palette = compute_dark_palette(
-        light_palette,
-        deep_update(dark_base, deep_update(raw_dark, extra_dark)),
-        strategy=strategy,
-    )
-    wcag_level = float(
-        getattr(config, "doxtr_wcag_level", None) or getattr(spec, "wcag_level", 4.5) or 4.5
-    )
-    wcag_debug = bool(getattr(config, "doxtr_wcag_color_debug", False))
+    """Resolve WCAG-checked light/dark semantic palettes and threshold from Sphinx config."""
+    spec, light_palette, dark_palette, wcag_level, wcag_debug, _ = resolve_theme_palettes(config)
     return spec, light_palette, dark_palette, wcag_level, wcag_debug
 
 
