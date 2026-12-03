@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "doxtr-html-theme-core"
-version = "0.4.1"
+version = "0.4.2"
 authors = [{ name = "Jens Frey" }]
 description = "Core accessible Sphinx HTML theme powered by doxtr-theme-core and modern web standards."
 readme = "README.md"

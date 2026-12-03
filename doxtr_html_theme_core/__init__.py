@@ -32,7 +32,7 @@ from .images import (
     process_html_theme_images,
 )
 
-__version__ = "0.4.1"
+__version__ = "0.4.2"
 
 logger = logging.getLogger(__name__)
 
