@@ -16,6 +16,14 @@
 {%- block body_tag %}<body class="doxtr-body" data-doxtr-brand="{{ doxtr_active_brand|default('core')|e }}">{% endblock -%}
 
 {%- block header %}
+{# Theme author guidance: every Doxtr HTML theme must support announcement_banner (empty by default) for end users and review/staging tooling (e.g. doxtr test), and never pre-fill it with a theme/layout self-description bar. Child themes overriding block header should call {{ self.announcement() }} or preserve this block. #}
+{%- block announcement %}
+{%- if theme_announcement_banner %}
+<div class="doxtr-announcement" role="region" aria-label="Announcement">
+  <div class="doxtr-announcement-inner">{{ theme_announcement_banner }}</div>
+</div>
+{%- endif %}
+{%- endblock %}
 <a class="doxtr-skip-link" href="#main-content">{{ theme_skip_link_label|default('Skip to main content')|e }}</a>
 {% include "partials/header.html" %}
 {%- endblock %}

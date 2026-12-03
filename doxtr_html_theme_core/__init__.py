@@ -32,12 +32,34 @@ from .images import (
     process_html_theme_images,
 )
 
-__version__ = "0.4.2"
+__version__ = "0.5.0"
 
 logger = logging.getLogger(__name__)
 
 THEME_DIR = Path(__file__).resolve().parent
 HTML_BUILDERS = frozenset({"html", "dirhtml", "singlehtml", "readthedocs"})
+
+# Theme options strictly owned by the end-user's conf.py / build tooling.
+# Themes and ThemeSpec.html_options must never populate these with the theme's
+# own name or a theme/layout description banner.
+THEME_SPEC_FORBIDDEN_HTML_OPTIONS = frozenset(
+    {
+        "short_name",
+        "brand_name",
+        "announcement_banner",
+    }
+)
+
+HTML_THEME_AUTHOR_GUIDANCE = """# Doxtr HTML Theme Core — Theme Authoring Guidance
+
+- **Header Brand Title (`html_title` / `project`)**: The top-left header link and mobile drawer title must display the documentation project's title from `conf.py` (`html_title`, falling back to `project` or the root document heading, or user-configured `html_short_title` / `html_theme_options["short_name"]`). Never set `short_name` or `brand_name` in `ThemeSpec.html_options` or `theme.conf`, and never hardcode the theme's own name in `header.html` or `drawer.html` — always render `{{ (doxtr_header_title or theme_brand_name or shorttitle)|e }}`. Put default brand logos (`logo_light`, `logo_dark`, `favicon`) on `BrandConfig` rather than `ThemeSpec.html_options` so `conf.py`'s `html_logo` continues to win.
+- **Announcement Banner (`announcement_banner`)**: Every Doxtr HTML theme must support the `announcement_banner` theme option and leave it empty (`""`) by default (for end-user `conf.py` notices or staging/review tooling such as `doxtr test`). Inherit `doxtr_core` (which declares `announcement_banner =`, renders `{% block announcement %}` with `<div class="doxtr-announcement" role="region" aria-label="Announcement"><div class="doxtr-announcement-inner">{{ theme_announcement_banner }}</div></div>`, and provides base `@layer theme` styling). Child themes overriding `{% block header %}` must call `{{ self.announcement() }}` (or render the same `.doxtr-announcement` markup) above the skip link, customize `.doxtr-announcement` in `@layer theme` using semantic WCAG-checked `--dd-*` tokens (`var(--dd-primary)` and `var(--dd-on-primary, var(--dd-bg))`), and verify both default empty rendering and explicit `-D html_theme_options.announcement_banner=...` overrides. Never pre-fill `announcement_banner` in `ThemeSpec.html_options` or `theme.conf` with a theme/layout self-description bar — users can already derive that by looking at the rendered page.
+"""
+
+
+def get_html_theme_author_guidance() -> str:
+    """Return markdown authoring guidance for child HTML and brand themes."""
+    return HTML_THEME_AUTHOR_GUIDANCE
 
 # Register immediately so setup_brand_theme("core") finds the HTML renderer.
 register_renderer("html", "core", "doxtr_html_theme_core", html_theme_name="doxtr_core")
@@ -189,6 +211,7 @@ def _resolve_header_titles(
     """Return ``(header_title, full_title)`` favoring project title & user short_name."""
     config = app.config
     raw_cfg = getattr(config, "_raw_config", None) or {}
+    overrides = getattr(config, "_overrides", None) or {}
     doxtr_branding = dict(getattr(config, "doxtr_branding", None) or {})
 
     root_doc = str(getattr(config, "root_doc", None) or getattr(config, "master_doc", None) or "index")
@@ -203,9 +226,13 @@ def _resolve_header_titles(
     brand_short = str(getattr(spec.branding, "short_name", "") or "").strip()
     explicit_brand = has_explicit_brand_config(config)
 
-    if "html_title" in raw_cfg and html_title_raw:
+    has_html_title = "html_title" in raw_cfg or "html_title" in overrides
+    has_project = "project" in raw_cfg or "project" in overrides
+    has_short_title = "html_short_title" in raw_cfg or "html_short_title" in overrides
+
+    if has_html_title and html_title_raw:
         full_title = html_title_raw
-    elif "project" in raw_cfg and project_raw:
+    elif has_project and project_raw:
         full_title = project_raw
     elif explicit_brand and brand_display:
         full_title = brand_display
@@ -219,11 +246,11 @@ def _resolve_header_titles(
 
     explicit_short_html_title = (
         html_short_raw
-        if ("html_short_title" in raw_cfg or (html_short_raw and html_short_raw != html_title_raw))
+        if (has_short_title or (html_short_raw and html_short_raw != html_title_raw))
         else ""
     )
-    user_set_title = ("html_title" in raw_cfg and bool(html_title_raw)) or (
-        "project" in raw_cfg and bool(project_raw)
+    user_set_title = (has_html_title and bool(html_title_raw)) or (
+        has_project and bool(project_raw)
     )
     candidates = [
         str(context.get("theme_short_name", "") or "").strip(),
@@ -489,20 +516,54 @@ def _on_builder_inited(app: Any) -> None:
     spec = get_active_theme(app.config) or DEFAULT_CORE_THEME_SPEC
     raw_cfg = getattr(app.config, "_raw_config", None) or {}
     overrides = getattr(app.config, "_overrides", None) or {}
+    builder = app.builder
+    theme = getattr(builder, "theme", None)
+    existing_cfg_opts = dict(getattr(app.config, "html_theme_options", None) or {})
+    existing_builder_opts = dict(getattr(builder, "theme_options", None) or {})
 
     brand_html_opts = dict(getattr(spec, "html_options", None) or {})
     if brand_html_opts:
-        builder = app.builder
-        theme = getattr(builder, "theme", None)
+        forbidden_spec = sorted(
+            k
+            for k, v in brand_html_opts.items()
+            if k in THEME_SPEC_FORBIDDEN_HTML_OPTIONS and str(v or "").strip()
+        )
+        if forbidden_spec:
+            logger.warning(
+                "[Doxtr HTML Core] Ignoring %s in ThemeSpec.html_options for brand %r; "
+                "header titles come from conf.py (html_title/project) and themes must never "
+                "add announcement/theme-description bars.",
+                ", ".join(forbidden_spec),
+                spec.name,
+            )
         supported = (
             set(theme.get_options({}).keys()) if theme is not None else set(brand_html_opts.keys())
         )
-        filtered_opts = {k: v for k, v in brand_html_opts.items() if k in supported}
+        filtered_opts = {
+            k: v
+            for k, v in brand_html_opts.items()
+            if k in supported and k not in THEME_SPEC_FORBIDDEN_HTML_OPTIONS
+        }
         if filtered_opts:
-            existing_cfg_opts = dict(getattr(app.config, "html_theme_options", None) or {})
             app.config.html_theme_options = deep_update(dict(filtered_opts), existing_cfg_opts)
-            existing_builder_opts = dict(getattr(builder, "theme_options", None) or {})
             builder.theme_options = deep_update(dict(filtered_opts), existing_builder_opts)
+
+    if theme is not None:
+        theme_defaults = theme.get_options({})
+        for key in sorted(THEME_SPEC_FORBIDDEN_HTML_OPTIONS):
+            if str(theme_defaults.get(key, "") or "").strip():
+                logger.warning(
+                    "[Doxtr HTML Core] Theme %r sets non-empty %r in theme.conf; "
+                    "child themes must leave %r empty so conf.py (html_title/project) "
+                    "and user announcements are never overridden.",
+                    getattr(theme, "name", None) or getattr(app.config, "html_theme", "unknown"),
+                    key,
+                    key,
+                )
+                if key not in existing_cfg_opts and key not in existing_builder_opts:
+                    if not isinstance(getattr(builder, "theme_options", None), dict):
+                        builder.theme_options = dict(existing_builder_opts)
+                    builder.theme_options[key] = ""
 
     if (
         getattr(spec, "pygments_style", None)

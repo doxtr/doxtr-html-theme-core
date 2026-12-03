@@ -156,6 +156,28 @@
   }
 }
 
+@layer theme {
+  .doxtr-announcement {
+    background-color: var(--dd-primary);
+    color: var(--dd-on-primary, var(--dd-bg));
+    font-size: 0.9rem;
+    font-weight: 600;
+    padding: 0.45rem 1rem;
+    text-align: center;
+  }
+
+  .doxtr-announcement-inner {
+    max-width: 92rem;
+    margin-inline: auto;
+  }
+
+  .doxtr-announcement a {
+    color: inherit;
+    text-decoration: underline;
+    text-underline-offset: 0.16em;
+  }
+}
+
 @layer components {
   .doxtr-skip-link {
     position: absolute;

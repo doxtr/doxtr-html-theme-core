@@ -1260,3 +1260,342 @@ assert.equal(plainTable.parentNode.className, "doxtr-scroll-region");
 assert.equal(plainTable.parentNode.parentNode, article);
 """
     subprocess.run(["node", "-e", node_scroll_check, str(core_js)], check=True)
+
+
+def test_theme_author_guardrails_for_header_title_and_announcement_banner(tmp_path: Path) -> None:
+    from io import StringIO
+    from sphinx.application import Sphinx
+
+    from doxtr_html_theme_core import (
+        HTML_THEME_AUTHOR_GUIDANCE,
+        THEME_SPEC_FORBIDDEN_HTML_OPTIONS,
+        get_html_theme_author_guidance,
+    )
+
+    assert THEME_SPEC_FORBIDDEN_HTML_OPTIONS == frozenset(
+        {"short_name", "brand_name", "announcement_banner"}
+    )
+    guidance = get_html_theme_author_guidance()
+    assert guidance == HTML_THEME_AUTHOR_GUIDANCE
+    for token in ("html_title", "short_name", "brand_name", "announcement_banner"):
+        assert token in guidance
+
+    # 1) ThemeSpec.html_options trying to set short_name/brand_name/announcement_banner is
+    #    ignored with a warning and conf.py's html_title wins in header and mobile drawer.
+    src1 = tmp_path / "spec_guard_src"
+    out1 = tmp_path / "spec_guard_out"
+    src1.mkdir()
+    (src1 / "conf.py").write_text(
+        """
+from doxtr_theme_core import BrandConfig, ColorPalette, ThemeSpec, register_brand_theme
+
+extensions = ["doxtr_html_theme_core"]
+html_theme = "doxtr_core"
+project = "Internal Name"
+html_title = "Conf HTML Title"
+doxtr_theme_brand = "guardrail-spec-brand"
+
+register_brand_theme(
+    ThemeSpec(
+        name="guardrail-spec-brand",
+        light=ColorPalette(primary="#123456", secondary="#0E7490", page="#FFFFFF"),
+        branding=BrandConfig(
+            name="guardrail-spec-brand",
+            display_name="Guardrail Theme Display",
+            short_name="GuardrailShort",
+        ),
+        html_options={
+            "short_name": "ThemeOverrideShort",
+            "brand_name": "ThemeOverrideBrand",
+            "announcement_banner": "Theme self description bar",
+            "show_toc": False,
+        },
+    )
+)
+""",
+        encoding="utf-8",
+    )
+    (src1 / "index.rst").write_text("Home\n====\n\nBody.\n", encoding="utf-8")
+
+    warn1 = StringIO()
+    app1 = Sphinx(str(src1), str(src1), str(out1), str(tmp_path / "dt1"), buildername="html", warning=warn1)
+    app1.build()
+
+    warnings1 = warn1.getvalue()
+    assert "[Doxtr HTML Core] Ignoring" in warnings1
+    for forbidden in ("announcement_banner", "brand_name", "short_name"):
+        assert forbidden in warnings1
+        assert forbidden not in (app1.config.html_theme_options or {})
+        assert forbidden not in (app1.builder.theme_options or {})
+    assert app1.config.html_theme_options.get("show_toc") is False
+
+    html1 = (out1 / "index.html").read_text(encoding="utf-8")
+    assert '<span class="doxtr-brand-name">Conf HTML Title</span>' in html1
+    assert '<span id="doxtr-drawer-title" class="doxtr-drawer-title">Conf HTML Title</span>' in html1
+    assert "ThemeOverrideShort" not in html1
+    assert "ThemeOverrideBrand" not in html1
+    assert "Theme self description bar" not in html1
+
+    # 2) CLI -D html_title override wins over conf.py project/html_title
+    out_cli = tmp_path / "spec_guard_cli_out"
+    app_cli = Sphinx(
+        str(src1),
+        str(src1),
+        str(out_cli),
+        str(tmp_path / "dt_cli"),
+        buildername="html",
+        confoverrides={"html_title": "CLI Custom Title"},
+        warning=StringIO(),
+    )
+    app_cli.build()
+    html_cli = (out_cli / "index.html").read_text(encoding="utf-8")
+    assert '<span class="doxtr-brand-name">CLI Custom Title</span>' in html_cli
+    assert '<span id="doxtr-drawer-title" class="doxtr-drawer-title">CLI Custom Title</span>' in html_cli
+
+    # 3) Explicit user html_theme_options survive even when ThemeSpec tried to set them
+    src2 = tmp_path / "user_opts_src"
+    out2 = tmp_path / "user_opts_out"
+    src2.mkdir()
+    (src2 / "conf.py").write_text(
+        """
+extensions = ["doxtr_html_theme_core"]
+html_theme = "doxtr_core"
+project = "Long User Documentation Title"
+doxtr_theme_brand = "guardrail-spec-brand"
+html_theme_options = {
+    "short_name": "UserShort",
+    "announcement_banner": "User Notice",
+}
+""",
+        encoding="utf-8",
+    )
+    (src2 / "index.rst").write_text("Home\n====\n\nBody.\n", encoding="utf-8")
+    app2 = Sphinx(str(src2), str(src2), str(out2), str(tmp_path / "dt2"), buildername="html", warning=StringIO())
+    app2.build()
+    assert app2.config.html_theme_options["short_name"] == "UserShort"
+    assert app2.config.html_theme_options["announcement_banner"] == "User Notice"
+    html2 = (out2 / "index.html").read_text(encoding="utf-8")
+    assert '<span class="doxtr-brand-name">UserShort</span>' in html2
+    assert '<div class="doxtr-announcement-inner">User Notice</div>' in html2
+
+    # 4) Child theme.conf setting non-empty short_name/announcement_banner emits warning and is neutralized
+    src3 = tmp_path / "child_theme_src"
+    out3 = tmp_path / "child_theme_out"
+    child_dir = src3 / "themes" / "bad_child"
+    child_dir.mkdir(parents=True)
+    (child_dir / "theme.conf").write_text(
+        """[theme]
+inherit = doxtr_core
+
+[options]
+short_name = BadChildTheme
+announcement_banner = BadChildBanner
+""",
+        encoding="utf-8",
+    )
+    (src3 / "conf.py").write_text(
+        """
+extensions = ["doxtr_html_theme_core"]
+html_theme = "bad_child"
+html_theme_path = ["themes"]
+project = "Internal"
+html_title = "Child Theme Portal"
+""",
+        encoding="utf-8",
+    )
+    (src3 / "index.rst").write_text("Home\n====\n\nBody.\n", encoding="utf-8")
+    warn3 = StringIO()
+    app3 = Sphinx(str(src3), str(src3), str(out3), str(tmp_path / "dt3"), buildername="html", warning=warn3)
+    app3.build()
+    warnings3 = warn3.getvalue()
+    assert "sets non-empty 'short_name' in theme.conf" in warnings3
+    assert "sets non-empty 'announcement_banner' in theme.conf" in warnings3
+    html3 = (out3 / "index.html").read_text(encoding="utf-8")
+    assert '<span class="doxtr-brand-name">Child Theme Portal</span>' in html3
+    assert "BadChildTheme" not in html3
+    assert "doxtr-announcement" not in html3
+    assert "BadChildBanner" not in html3
+
+    # Explicit user html_theme_options still override child theme.conf cleanly
+    out3_user = tmp_path / "child_theme_user_out"
+    app3_user = Sphinx(
+        str(src3),
+        str(src3),
+        str(out3_user),
+        str(tmp_path / "dt3_user"),
+        buildername="html",
+        confoverrides={
+            "html_theme_options.short_name": "ExplicitShort",
+            "html_theme_options.announcement_banner": "ExplicitBanner",
+        },
+        warning=StringIO(),
+    )
+    app3_user.build()
+    html3_user = (out3_user / "index.html").read_text(encoding="utf-8")
+    assert '<span class="doxtr-brand-name">ExplicitShort</span>' in html3_user
+    assert '<div class="doxtr-announcement-inner">ExplicitBanner</div>' in html3_user
+
+
+def test_html_theme_core_announcement_banner_option(tmp_path: Path) -> None:
+    from io import StringIO
+    from sphinx.application import Sphinx
+
+    from doxtr_html_theme_core import get_html_theme_author_guidance
+
+    guidance = get_html_theme_author_guidance()
+    assert "self.announcement()" in guidance
+    assert ".doxtr-announcement" in guidance
+
+    # 1) Default doxtr_core build exposes announcement_banner as empty and renders no banner
+    src1 = tmp_path / "ann_default_src"
+    out1 = tmp_path / "ann_default_out"
+    src1.mkdir()
+    (src1 / "conf.py").write_text(
+        """
+extensions = ["doxtr_html_theme_core"]
+html_theme = "doxtr_core"
+project = "Announcement Default Demo"
+""",
+        encoding="utf-8",
+    )
+    (src1 / "index.rst").write_text("Home\n====\n\nBody.\n", encoding="utf-8")
+    warn1 = StringIO()
+    app1 = Sphinx(str(src1), str(src1), str(out1), str(tmp_path / "dt_ann_1"), buildername="html", warning=warn1)
+    app1.build()
+    assert "unsupported theme option" not in warn1.getvalue().lower()
+    assert "[Doxtr HTML Core]" not in warn1.getvalue()
+    assert "announcement_banner" in app1.builder.theme.get_options({})
+    assert app1.builder.theme.get_options({})["announcement_banner"] == ""
+    html1 = (out1 / "index.html").read_text(encoding="utf-8")
+    assert "doxtr-announcement" not in html1
+
+    # Core CSS defines .doxtr-announcement in @layer theme (not @layer components) without oklch
+    core_css = (out1 / "_static" / "doxtr-core.css").read_text(encoding="utf-8")
+    assert "in oklch" not in core_css
+    theme_layer_pos = core_css.index("@layer theme")
+    components_layer_pos = core_css.index("@layer components")
+    ann_css_pos = core_css.index(".doxtr-announcement {")
+    assert theme_layer_pos < ann_css_pos < components_layer_pos
+
+    # 2) User conf.py html_theme_options["announcement_banner"] renders banner cleanly
+    src2 = tmp_path / "ann_conf_src"
+    out2 = tmp_path / "ann_conf_out"
+    src2.mkdir()
+    (src2 / "conf.py").write_text(
+        """
+extensions = ["doxtr_html_theme_core"]
+html_theme = "doxtr_core"
+project = "Announcement Conf Demo"
+html_theme_options = {
+    "announcement_banner": "Scheduled maintenance <strong>Friday</strong>",
+}
+""",
+        encoding="utf-8",
+    )
+    (src2 / "index.rst").write_text("Home\n====\n\nBody.\n", encoding="utf-8")
+    warn2 = StringIO()
+    Sphinx(str(src2), str(src2), str(out2), str(tmp_path / "dt_ann_2"), buildername="html", warning=warn2).build()
+    assert "unsupported theme option" not in warn2.getvalue().lower()
+    html2 = (out2 / "index.html").read_text(encoding="utf-8")
+    assert '<div class="doxtr-announcement" role="region" aria-label="Announcement">' in html2
+    assert '<div class="doxtr-announcement-inner">Scheduled maintenance <strong>Friday</strong></div>' in html2
+
+    # 3) CLI -D html_theme_options.announcement_banner override renders cleanly
+    out_cli = tmp_path / "ann_cli_out"
+    warn_cli = StringIO()
+    Sphinx(
+        str(src1),
+        str(src1),
+        str(out_cli),
+        str(tmp_path / "dt_ann_cli"),
+        buildername="html",
+        confoverrides={"html_theme_options.announcement_banner": "TEST VERSION — Review Only"},
+        warning=warn_cli,
+    ).build()
+    assert "unsupported theme option" not in warn_cli.getvalue().lower()
+    html_cli = (out_cli / "index.html").read_text(encoding="utf-8")
+    assert '<div class="doxtr-announcement-inner">TEST VERSION — Review Only</div>' in html_cli
+
+    # 4) ThemeSpec with empty "announcement_banner": "" emits zero warnings and honors user banner
+    src4 = tmp_path / "ann_spec_src"
+    out4 = tmp_path / "ann_spec_out"
+    src4.mkdir()
+    (src4 / "conf.py").write_text(
+        """
+from doxtr_theme_core import BrandConfig, ColorPalette, ThemeSpec, register_brand_theme
+
+extensions = ["doxtr_html_theme_core"]
+html_theme = "doxtr_core"
+project = "Empty Banner Spec Demo"
+doxtr_theme_brand = "empty-banner-spec"
+html_theme_options = {"announcement_banner": "User Override Banner"}
+
+register_brand_theme(
+    ThemeSpec(
+        name="empty-banner-spec",
+        light=ColorPalette(primary="#123456", secondary="#0E7490", page="#FFFFFF"),
+        branding=BrandConfig(name="empty-banner-spec", display_name="Empty Banner Spec"),
+        html_options={"announcement_banner": ""},
+    )
+)
+""",
+        encoding="utf-8",
+    )
+    (src4 / "index.rst").write_text("Home\n====\n\nBody.\n", encoding="utf-8")
+    warn4 = StringIO()
+    Sphinx(str(src4), str(src4), str(out4), str(tmp_path / "dt_ann_4"), buildername="html", warning=warn4).build()
+    assert "[Doxtr HTML Core] Ignoring" not in warn4.getvalue()
+    assert "unsupported theme option" not in warn4.getvalue().lower()
+    html4 = (out4 / "index.html").read_text(encoding="utf-8")
+    assert '<div class="doxtr-announcement-inner">User Override Banner</div>' in html4
+
+    # 5) Child theme overriding {% block header %} with {{ self.announcement() }} supports both empty & set states
+    src5 = tmp_path / "ann_child_src"
+    out5_empty = tmp_path / "ann_child_out_empty"
+    out5_set = tmp_path / "ann_child_out_set"
+    child_theme_dir = src5 / "themes" / "custom_child"
+    child_theme_dir.mkdir(parents=True)
+    (child_theme_dir / "theme.conf").write_text(
+        """[theme]
+inherit = doxtr_core
+
+[options]
+announcement_banner =
+""",
+        encoding="utf-8",
+    )
+    (child_theme_dir / "layout.html").write_text(
+        """{%- extends "doxtr_html_theme_core/layout.html" -%}
+{%- block header %}
+{{ self.announcement() }}
+<a class="doxtr-skip-link" href="#main-content">Skip</a>
+{% include "partials/header.html" %}
+{%- endblock %}
+""",
+        encoding="utf-8",
+    )
+    (src5 / "conf.py").write_text(
+        """
+extensions = ["doxtr_html_theme_core"]
+html_theme = "custom_child"
+html_theme_path = ["themes"]
+project = "Child Announcement Demo"
+""",
+        encoding="utf-8",
+    )
+    (src5 / "index.rst").write_text("Home\n====\n\nBody.\n", encoding="utf-8")
+    Sphinx(str(src5), str(src5), str(out5_empty), str(tmp_path / "dt_ann_5a"), buildername="html", warning=StringIO()).build()
+    assert "doxtr-announcement" not in (out5_empty / "index.html").read_text(encoding="utf-8")
+
+    Sphinx(
+        str(src5),
+        str(src5),
+        str(out5_set),
+        str(tmp_path / "dt_ann_5b"),
+        buildername="html",
+        confoverrides={"html_theme_options.announcement_banner": "Child Theme Notice"},
+        warning=StringIO(),
+    ).build()
+    assert '<div class="doxtr-announcement-inner">Child Theme Notice</div>' in (
+        out5_set / "index.html"
+    ).read_text(encoding="utf-8")
