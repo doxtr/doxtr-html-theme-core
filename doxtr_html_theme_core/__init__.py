@@ -16,6 +16,7 @@ from doxtr_theme_core import (
     collect_theme_fonts,
     deep_update,
     enforce_pygments_css_wcag,
+    find_unbundled_css_fonts,
     generate_css_font_faces,
     generate_css_tokens,
     get_active_theme,
@@ -24,6 +25,7 @@ from doxtr_theme_core import (
     has_explicit_brand_config,
     register_renderer,
     resolve_theme_palettes,
+    validate_font_files,
 )
 
 from .images import (
@@ -32,7 +34,7 @@ from .images import (
     process_html_theme_images,
 )
 
-__version__ = "0.5.0"
+__version__ = "0.5.1"
 
 logger = logging.getLogger(__name__)
 
@@ -54,6 +56,7 @@ HTML_THEME_AUTHOR_GUIDANCE = """# Doxtr HTML Theme Core — Theme Authoring Guid
 
 - **Header Brand Title (`html_title` / `project`)**: The top-left header link and mobile drawer title must display the documentation project's title from `conf.py` (`html_title`, falling back to `project` or the root document heading, or user-configured `html_short_title` / `html_theme_options["short_name"]`). Never set `short_name` or `brand_name` in `ThemeSpec.html_options` or `theme.conf`, and never hardcode the theme's own name in `header.html` or `drawer.html` — always render `{{ (doxtr_header_title or theme_brand_name or shorttitle)|e }}`. Put default brand logos (`logo_light`, `logo_dark`, `favicon`) on `BrandConfig` rather than `ThemeSpec.html_options` so `conf.py`'s `html_logo` continues to win.
 - **Announcement Banner (`announcement_banner`)**: Every Doxtr HTML theme must support the `announcement_banner` theme option and leave it empty (`""`) by default (for end-user `conf.py` notices or staging/review tooling such as `doxtr test`). Inherit `doxtr_core` (which declares `announcement_banner =`, renders `{% block announcement %}` with `<div class="doxtr-announcement" role="region" aria-label="Announcement"><div class="doxtr-announcement-inner">{{ theme_announcement_banner }}</div></div>`, and provides base `@layer theme` styling). Child themes overriding `{% block header %}` must call `{{ self.announcement() }}` (or render the same `.doxtr-announcement` markup) above the skip link, customize `.doxtr-announcement` in `@layer theme` using semantic WCAG-checked `--dd-*` tokens (`var(--dd-primary)` and `var(--dd-on-primary, var(--dd-bg))`), and verify both default empty rendering and explicit `-D html_theme_options.announcement_banner=...` overrides. Never pre-fill `announcement_banner` in `ThemeSpec.html_options` or `theme.conf` with a theme/layout self-description bar — users can already derive that by looking at the rendered page.
+- **Bundled Web Fonts**: Never assume browsers have `doxtr/reactor` container fonts installed locally. Any theme defining custom (non-system) font families in `FontSpec.css_body_stack`, `css_heading_stack`, `css_mono_stack`, or `heading_fonts` MUST bundle `.ttf`/`.otf`/`.woff`/`.woff2` files in package data and declare them in `FontSpec.registered_families` / `fonts_dirs` so `doxtr_html_theme_core` copies them into `_static/fonts/` and emits `@font-face` rules inside `_static/doxtr-tokens.css`.
 """
 
 
@@ -146,7 +149,19 @@ def _write_tokens_and_fonts(app: Any) -> None:
             )
             pyg_path.write_text(rewritten, encoding="utf-8")
 
-    font_files = collect_font_files(collect_theme_fonts(app.config, confdir=confdir))
+    spec = get_active_theme(app.config) or DEFAULT_CORE_THEME_SPEC
+    registered = collect_theme_fonts(app.config, confdir=confdir, spec=spec)
+    validate_font_files(registered)
+    for fam in find_unbundled_css_fonts(spec, registered):
+        logger.warning(
+            "[Doxtr HTML Core] Brand %r references custom CSS font %r without bundled "
+            "font files (bundle TTF/WOFF2 files in fonts_dirs / registered_families so "
+            "browsers can download them).",
+            spec.name,
+            fam,
+        )
+
+    font_files = collect_font_files(registered)
     if font_files:
         fonts_out = static_dir / "fonts"
         fonts_out.mkdir(parents=True, exist_ok=True)
@@ -162,7 +177,6 @@ def _write_tokens_and_fonts(app: Any) -> None:
             if not dst.is_file() or src_path.resolve() != dst.resolve():
                 shutil.copy2(src_path, dst)
 
-    spec = get_active_theme(app.config) or DEFAULT_CORE_THEME_SPEC
     _ensure_resolved_brand_logo(app, spec, context=None)
 
 

@@ -1599,3 +1599,112 @@ project = "Child Announcement Demo"
     assert '<div class="doxtr-announcement-inner">Child Theme Notice</div>' in (
         out5_set / "index.html"
     ).read_text(encoding="utf-8")
+
+
+def test_html_theme_core_bundles_fonts_and_warns_unbundled_fonts(tmp_path: Path) -> None:
+    from io import StringIO
+    from sphinx.application import Sphinx
+
+    # 1) Bundled font theme with extra_faces copies every referenced font to _static/fonts/
+    fdir = tmp_path / "pkg_fonts"
+    fdir.mkdir()
+    for fname in (
+        "BundleSans-Light.ttf",
+        "BundleSans-Regular.ttf",
+        "BundleSans-Bold.ttf",
+        "BundleSans-Italic.ttf",
+        "BundleSans-BoldItalic.ttf",
+    ):
+        (fdir / fname).write_bytes(b"TTF0")
+
+    src1 = tmp_path / "bundled_src"
+    out1 = tmp_path / "bundled_out"
+    src1.mkdir()
+    (src1 / "conf.py").write_text(
+        f"""
+from doxtr_theme_core import ColorPalette, FontSpec, ThemeSpec, register_brand_theme
+
+extensions = ["doxtr_html_theme_core"]
+html_theme = "doxtr_core"
+project = "Bundled Font Site"
+doxtr_theme_brand = "bundled_font_brand"
+
+register_brand_theme(
+    ThemeSpec(
+        name="bundled_font_brand",
+        light=ColorPalette(primary="#123456", page="#FFFFFF"),
+        fonts=FontSpec(
+            css_body_stack="'Bundle Sans', system-ui, sans-serif",
+            css_heading_stack="'Bundle Sans', system-ui, sans-serif",
+            css_mono_stack="ui-monospace, monospace",
+            registered_families={{
+                "Bundle Sans": {{
+                    "dir": {str(fdir)!r},
+                    "upright": "BundleSans-Regular.ttf",
+                    "bold": "BundleSans-Bold.ttf",
+                    "italic": "BundleSans-Italic.ttf",
+                    "bold_italic": "BundleSans-BoldItalic.ttf",
+                    "extra_faces": [
+                        {{"file": "BundleSans-Light.ttf", "weight": 300, "style": "normal"}},
+                    ],
+                }}
+            }},
+        ),
+    )
+)
+""",
+        encoding="utf-8",
+    )
+    (src1 / "index.rst").write_text("Bundled Fonts\n=============\n\nBody.\n", encoding="utf-8")
+    warn1 = StringIO()
+    Sphinx(str(src1), str(src1), str(out1), str(tmp_path / "bundled_dt"), buildername="html", warning=warn1).build()
+    assert "without bundled font files" not in warn1.getvalue()
+
+    tokens1 = (out1 / "_static" / "doxtr-tokens.css").read_text(encoding="utf-8")
+    assert "@font-face" in tokens1
+    assert "font-weight: 300;" in tokens1
+    urls = re.findall(r"url\('(fonts/[^']+)'\)", tokens1)
+    assert len(urls) == 5
+    for rel_url in urls:
+        assert (out1 / "_static" / rel_url).is_file(), f"Missing copied font: {rel_url}"
+
+    # 2) Theme using an unbundled custom CSS family logs a clear warning
+    src2 = tmp_path / "unbundled_src"
+    out2 = tmp_path / "unbundled_out"
+    src2.mkdir()
+    (src2 / "conf.py").write_text(
+        """
+from doxtr_theme_core import ColorPalette, FontSpec, ThemeSpec, register_brand_theme
+
+extensions = ["doxtr_html_theme_core"]
+html_theme = "doxtr_core"
+project = "Unbundled Font Site"
+doxtr_theme_brand = "unbundled_warn_brand"
+
+register_brand_theme(
+    ThemeSpec(
+        name="unbundled_warn_brand",
+        light=ColorPalette(primary="#123456", page="#FFFFFF"),
+        fonts=FontSpec(css_body_stack="'MissingBrandFont', sans-serif"),
+    )
+)
+""",
+        encoding="utf-8",
+    )
+    (src2 / "index.rst").write_text("Unbundled\n=========\n\nBody.\n", encoding="utf-8")
+    warn2 = StringIO()
+    Sphinx(str(src2), str(src2), str(out2), str(tmp_path / "unbundled_dt"), buildername="html", warning=warn2).build()
+    assert "MissingBrandFont" in warn2.getvalue()
+
+    # 3) System-font core theme emits zero unbundled-font warnings
+    src3 = tmp_path / "sys_src"
+    out3 = tmp_path / "sys_out"
+    src3.mkdir()
+    (src3 / "conf.py").write_text(
+        "extensions = ['doxtr_html_theme_core']\nhtml_theme = 'doxtr_core'\nproject = 'Sys'\n",
+        encoding="utf-8",
+    )
+    (src3 / "index.rst").write_text("Sys\n===\n\nBody.\n", encoding="utf-8")
+    warn3 = StringIO()
+    Sphinx(str(src3), str(src3), str(out3), str(tmp_path / "sys_dt"), buildername="html", warning=warn3).build()
+    assert "without bundled font files" not in warn3.getvalue()
